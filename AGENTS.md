@@ -12,3 +12,7 @@
 - Reuse existing code and established patterns before adding helpers, abstractions, or dependencies.
 - Avoid speculative features, generic frameworks, and fallback paths for situations the task does not require.
 - Keep changes focused; do not redesign adjacent behavior or leave backup files and temporary scaffolding behind.
+
+# Workflows
+
+- Run every Workflow-tool agent on Haiku, including under ultracode: pass `model: 'haiku'` on every `agent()` call.
