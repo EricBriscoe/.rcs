@@ -78,15 +78,12 @@ exit "${NODE_EXIT:-0}"''')
             ".pi/agent/AGENTS.md": "AGENTS.md",
             ".codex/AGENTS.md": "AGENTS.md", ".claude/CLAUDE.md": "AGENTS.md",
         }
-        for harness, filename in (("codex", "AGENTS.md"), ("claude", "CLAUDE.md")):
-            for account in ("work", "personal"):
-                expected[f".{harness}/envs/{account}/{filename}"] = "AGENTS.md"
+        for account in ("work", "personal"):
+            expected[f".codex/envs/{account}/AGENTS.md"] = "AGENTS.md"
         for skill in ("schlep", "pi-maintenance"):
             expected[f".pi/agent/skills/{skill}"] = f"skills/{skill}"
             expected[f".codex/skills/{skill}"] = f"skills/{skill}"
             expected[f".claude/skills/{skill}"] = f"skills/{skill}"
-            for account in ("work", "personal"):
-                expected[f".claude/envs/{account}/skills/{skill}"] = f"skills/{skill}"
         self.assertFalse((self.home / ".codex/envs/work/skills").exists())
         inodes = {}
         for name, source in expected.items():

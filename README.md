@@ -86,7 +86,6 @@ MCP server connections belong in `~/.config/mcp/mcp.json`, outside this reposito
 [zshrc](zshrc) uses [Starship](https://starship.rs) for its prompt, optional tool integrations, daily compinit caching, and branch tab titles. `./setup.sh` installs Starship through Homebrew (safe to rerun); shell startup only initializes it if installed. It selects Homebrew Python for virtualenvwrapper. Directory changes activate `<git-root>/venv` or `~/.venvs/<main-repo-name>` across worktrees; only these environments are deactivated automatically.
 
 - `cleandocker`: confirm, then remove all containers and prune Docker data.
-- `claude-work` / `claude-personal`: separate account config directories.
 - `codex-work` / `codex-personal`: separate login/runtime state; shared config, instructions, skills, plugins, hooks, policies, memories, and automations.
 
 [tmux.conf](tmux.conf) uses pane titles.

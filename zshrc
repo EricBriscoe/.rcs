@@ -95,11 +95,6 @@ _tab_title() {
 autoload -U add-zsh-hook
 add-zsh-hook precmd _tab_title
 
-# Claude Code multi-account: work/personal share everything except credentials.
-# Credentials are keychain-scoped by CLAUDE_CONFIG_DIR, so each env logs in once.
-claude-work()     { CLAUDE_CONFIG_DIR="$HOME/.claude/envs/work"     claude "$@"; }
-claude-personal() { CLAUDE_CONFIG_DIR="$HOME/.claude/envs/personal" claude "$@"; }
-
 # Claude Code started in one of these main checkouts gets a worktree of its own, cut from a
 # freshly fetched origin/main; the checkout itself is fast-forwarded when it is on main and clean.
 # Subcommands, --print, --resume/--continue, --bg and an explicit --worktree pass through as typed.

@@ -78,8 +78,7 @@ if command -v codex >/dev/null 2>&1; then
   done
 fi
 if command -v claude >/dev/null 2>&1; then
-  for directory in "$HOME/.claude" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" \
-    "$HOME/.claude/envs/work" "$HOME/.claude/envs/personal"; do
+  for directory in "$HOME/.claude" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; do
     link_resource "$REPO/AGENTS.md" "$directory/CLAUDE.md" claude-instructions
     for skill in "$REPO"/skills/*/; do
       skill="$(basename "$skill")"
