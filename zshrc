@@ -1,10 +1,14 @@
 export WORKON_HOME=~/.venvs
 export EDITOR=nvim
 
-# virtualenvwrapper. Pin the interpreter to Homebrew's python3 so it works
-# regardless of PATH order because the system /usr/bin/python3 lacks the module.
-export VIRTUALENVWRAPPER_PYTHON=/opt/homebrew/bin/python3
-source /opt/homebrew/bin/virtualenvwrapper.sh
+# virtualenvwrapper, installed via pipx (`pipx install virtualenvwrapper`) so it has its own
+# venv and survives Homebrew python3 version bumps. If brew removes that venv's base Python,
+# run `pipx reinstall virtualenvwrapper`.
+_vew_venv="$HOME/Library/Application Support/pipx/venvs/virtualenvwrapper"
+export VIRTUALENVWRAPPER_PYTHON="$_vew_venv/bin/python"
+export VIRTUALENVWRAPPER_VIRTUALENV="$_vew_venv/bin/virtualenv"
+source "$_vew_venv/bin/virtualenvwrapper.sh"
+unset _vew_venv
 
 # Auto-activate venvs per project, worktree-aware. Priority: a local venv at
 # the git root ($root/venv), then $WORKON_HOME/<main-repo-name>; the name is derived from
@@ -57,9 +61,6 @@ eval "$(zoxide init zsh)"
 
 [ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
 
-# The following lines have been added by Docker Desktop to enable Docker CLI completions.
-fpath=("$HOME/.docker/completions" $fpath)
-# End of Docker CLI completions
 autoload -Uz compinit
 if [[ -n ~/.zcompdump(#qN.mh+24) ]]; then
   compinit
@@ -98,6 +99,32 @@ add-zsh-hook precmd _tab_title
 # Credentials are keychain-scoped by CLAUDE_CONFIG_DIR, so each env logs in once.
 claude-work()     { CLAUDE_CONFIG_DIR="$HOME/.claude/envs/work"     claude "$@"; }
 claude-personal() { CLAUDE_CONFIG_DIR="$HOME/.claude/envs/personal" claude "$@"; }
+
+# Claude Code started in one of these main checkouts gets a worktree of its own, cut from a
+# freshly fetched origin/main; the checkout itself is fast-forwarded when it is on main and clean.
+# Subcommands, --print, --resume/--continue, --bg and an explicit --worktree pass through as typed.
+_claude_worktree_repos=("$HOME/dev/xelp")
+claude() {
+  emulate -L zsh
+  local repo arg root=
+  for repo in $_claude_worktree_repos; do
+    [[ $PWD == $repo || ($PWD == $repo/* && $PWD != $repo/.claude/worktrees/*) ]] && root=$repo
+  done
+  case $1 in
+    accept-program|agents|attach|auth|auto-mode|doctor|gateway|import|install|logs|mcp|plugin|plugins|purge|respawn|rm|setup-token|stop|kill|ultrareview|update|upgrade) root= ;;
+  esac
+  for arg in "$@"; do
+    case $arg in -w|--worktree|--worktree=*|-p|--print|-r|--resume|--resume=*|-c|--continue|--bg) root= ;; esac
+  done
+  [[ -z $root ]] && { command claude "$@"; return; }
+  if GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o ConnectTimeout=5 -o BatchMode=yes' \
+       git -C $root fetch --quiet origin main 2>/dev/null &&
+     [[ $(git -C $root branch --show-current) == main ]] &&
+     git -C $root diff --quiet HEAD 2>/dev/null; then
+    git -C $root merge --ff-only --quiet origin/main 2>/dev/null
+  fi
+  command claude --worktree "$@"
+}
 
 # Codex multi-account: account homes keep credentials and runtime state
 # separate while stable harness configuration links back to ~/.codex.
