@@ -7,7 +7,6 @@ export EDITOR=nvim
 _vew_venv="$HOME/Library/Application Support/pipx/venvs/virtualenvwrapper"
 export VIRTUALENVWRAPPER_PYTHON="$_vew_venv/bin/python"
 export VIRTUALENVWRAPPER_VIRTUALENV="$_vew_venv/bin/virtualenv"
-source "$_vew_venv/bin/virtualenvwrapper.sh"
 unset _vew_venv
 
 # Auto-activate venvs per project, worktree-aware. Priority: a local venv at
