@@ -88,7 +88,8 @@ if command -v claude >/dev/null 2>&1; then
 fi
 
 if command -v rex >/dev/null 2>&1; then
-  say "Installing Rex tab tidy (LaunchAgent)"
+  say "Linking Rex config and installing tab tidy (LaunchAgent)"
+  link_resource "$REPO/rex/init.lua" "$config_home/rex/init.lua" rex-config
   "$REPO/rex/tab-tidy/install.sh"
 fi
 
