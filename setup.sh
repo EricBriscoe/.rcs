@@ -88,6 +88,11 @@ if command -v claude >/dev/null 2>&1; then
   done
 fi
 
+if command -v rex >/dev/null 2>&1; then
+  say "Installing Rex tab tidy (LaunchAgent)"
+  "$REPO/rex/tab-tidy/install.sh"
+fi
+
 say "Installing locked LazyVim plugins"
 NVIM_APPNAME=nvim nvim --headless -u NONE -i NONE -n -l "$REPO/nvim/bootstrap.lua"
 
