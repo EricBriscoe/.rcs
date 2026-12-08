@@ -4,17 +4,20 @@
 --
 -- Listens for tabs opening and closing and terminals changing folder or
 -- program, waits for things to settle, then runs tidy.sh, which hands the
--- session to Haiku. A timer re-tidies sessions that changed in the meantime.
+-- session to Haiku. A timer re-tidies sessions that changed in the meantime,
+-- and another keeps each tab's PR status emoji current.
 -- Tabs the person renames themselves are pinned and left alone until their
 -- folder changes or a different program starts in them.
 
 local DIR = rex.args.dir or error("pass dir=/path/to/rex/tab-tidy", 0)
 local TIDY = DIR .. "/tidy.sh"
+local BADGES = DIR .. "/badges.sh"
 
 -- Timings in seconds; each can be overridden with a script argument (quiet=5).
 local QUIET = tonumber(rex.args.quiet) or 45      -- quiet after a change before a pass
 local MIN_GAP = tonumber(rex.args.min_gap) or 180 -- fewest seconds between passes of one session
 local TICK = tonumber(rex.args.tick) or 600       -- timer: re-tidy sessions that changed
+local PR_TICK = tonumber(rex.args.pr_tick) or 300 -- timer: refresh PR status emoji
 local ECHO_WINDOW = 3   -- label changes this soon after a pass are the pass's own
 local PASS_TIMEOUT = 240
 
@@ -177,6 +180,27 @@ rex.on("session_destroyed", function(ctx, ev)
   local s = sessions[sid]
   if s and s.pending then s.pending:cancel() end
   sessions[sid] = nil
+end)
+
+-- PR status changes on GitHub without anything happening in Rex, so a cheap
+-- non-agent step refreshes the emoji on a timer. Its renames are marked as the
+-- pass's own the same way.
+rex.every(PR_TICK, function()
+  local list = rex.call("session.list")
+  for _, info in ipairs((list and list.sessions) or {}) do
+    local sid = info.session_id
+    local s = S(sid)
+    if not s.running then
+      s.running = true
+      local r, err = rex.exec({ BADGES, sid }, { timeout = PASS_TIMEOUT, env = { REX_BLOCK = false } })
+      s.labels = window_labels(sid)
+      s.pass_end = os.time()
+      s.running = false
+      if not r or not r.ok then
+        rex.log("warn", sid .. ": badges " .. tostring(err or (r.stderr or "")))
+      end
+    end
+  end
 end)
 
 rex.every(TICK, function()

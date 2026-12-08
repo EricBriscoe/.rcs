@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -8,6 +9,7 @@ import unittest
 
 REPO = Path(__file__).resolve().parents[1]
 INSTALL = REPO / "rex/tab-tidy/install.sh"
+BADGES = REPO / "rex/tab-tidy/badges.sh"
 
 
 class TabTidyInstallTests(unittest.TestCase):
@@ -72,6 +74,48 @@ class TabTidyInstallTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.plist().exists())
         self.assertIn("bootout", self.log.read_text())
+
+
+class TabTidyBadgesTests(unittest.TestCase):
+    def test_badges_replace_old_emoji_with_each_prs_status(self):
+        with tempfile.TemporaryDirectory(prefix="rcs-tab-badges-") as temp:
+            root = Path(temp)
+            checkout = root / "checkout"
+            subprocess.run(["git", "init", "-q", "-b", "feature", str(checkout)], check=True)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            windows = {"windows": [
+                {"window_id": "w1", "label": "📝⚠️ old name", "layers": [{"blocks": [
+                    {"block_id": "b1", "flavor": "com.superlogical.terminal.shell"},
+                    {"block_id": "b2", "flavor": "com.superlogical.terminal.shell"}]}]},
+                {"window_id": "w2", "label": "✅ on main", "layers": [{"blocks": [
+                    {"block_id": "b3", "flavor": "com.superlogical.terminal.shell"}]}]},
+            ]}
+            pr = {"number": 7, "title": "T", "url": "https://x/pull/7", "state": "OPEN",
+                  "isDraft": False, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+                  "reviewDecision": "APPROVED", "statusCheckRollup": [{"conclusion": "SUCCESS"}]}
+            (root / "windows.json").write_text(json.dumps(windows))
+            (root / "pr.json").write_text(json.dumps(pr))
+            stubs = {
+                # b1 and b2 share the PR's checkout; b3 sits outside any repository.
+                "rex": f"""case "$1 $2" in
+  "window ls") cat {root}/windows.json ;;
+  "block call") [ "$4" = b3 ] && d={root} || d={checkout}; printf '{{"foreground":{{"cwd":"%s"}}}}' "$d" ;;
+  "window rename") printf '%s\\n' "$*" >> {root}/renames ;;
+esac""",
+                "gh": f'while [ "$1" != --jq ]; do shift; done; jq -r "$2" {root}/pr.json',
+            }
+            for name, body in stubs.items():
+                (bin_dir / name).write_text("#!/bin/bash\n" + body + "\n")
+                (bin_dir / name).chmod(0o755)
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
+            result = subprocess.run(["/bin/bash", str(BADGES), "s1"], env=env,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / "renames").read_text().splitlines(), [
+                "window rename -s s1 w1 ✅ old name",
+                "window rename -s s1 w2 on main",
+            ])
 
 
 if __name__ == "__main__":

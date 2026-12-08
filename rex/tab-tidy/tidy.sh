@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run one tidy pass over a Rex session: snapshot its tabs, then let Haiku
 # (headless Claude Code) rename and reorder them with a small allowlist of
-# `rex window` commands.
+# `rex window` commands, then refresh the labels' PR status emoji.
 #
 # Usage: tidy.sh SESSION [--dry-run]
 # Env:   TAB_TIDY_PINNED  comma-separated window IDs the person named themselves
@@ -67,3 +67,6 @@ REX_SESSION="$session" REX_BLOCK="" command claude -p \
   --allowedTools "${allowed[@]}" \
   --max-turns 30 \
   <<<"$prompt"
+
+# The agent writes labels without PR status emoji; put them back.
+[[ "$dry_run" == "--dry-run" ]] || "$here/badges.sh" "$session"
