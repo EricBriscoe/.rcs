@@ -144,7 +144,6 @@ _codex_account() {
     fast.config.toml
     hooks.json
     automations
-    hooks
     memories
     plugins
     policy
