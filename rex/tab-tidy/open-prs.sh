@@ -14,10 +14,9 @@ urls="$(rex window ls -s "$block" --json | jq -r --arg w "$window" '
   .windows[] | select(.window_id == $w) | .layers[].blocks[]
   | select(.flavor == "com.superlogical.terminal.shell") | .block_id
 ' | while read -r pane; do
-  dir="$(rex block call -b "$pane" process </dev/null | jq -r '.foreground.cwd // .ancestors[0].cwd // empty')"
-  "$here/pr-status.sh" "$dir" | cut -f4
+  "$here/pr-status.sh" "$pane" | cut -f4
 done | awk '!seen[$0]++')"
 
-[[ -n "$urls" ]] || { echo "no pull requests for this tab's branches" >&2; exit 1; }
+[[ -n "$urls" ]] || { echo "no pull requests for this tab" >&2; exit 1; }
 # shellcheck disable=SC2086  # one URL per line
 rex ${2:+-C "$2"} open $urls

@@ -29,9 +29,11 @@ close and change jobs faster than anyone reorganizes them.
   removes a session once all its tabs have moved away.
 - **Categories.** Within a session, the label's category tells the tabs
   apart: a ticket, record type or kind of work.
-- **PR status.** Each pane in a GitHub checkout on a branch other than
-  `main`/`master` contributes that branch's pull request (`pr-status.sh`, via
-  `gh`). The snapshot lists it so Haiku can name the tab after the PR, and
+- **PR status.** Each pane contributes the pull request of its checked-out
+  branch or, when that has none (a session on `main` that works in a worktree,
+  a detached HEAD, a new branch), the open PRs its Claude session worked on, or
+  else the latest one (`pr-status.sh`, via `gh` and Claude Code's transcripts).
+  The snapshot lists them so Haiku can name the tab after the PR, and
   `badges.sh` starts the label with one emoji per PR: ✅ ready to merge,
   👀 needs review, ⏳ checks running, ❌ checks failing, 🔁 changes requested,
   ⚠️ conflicts, ⬇️ behind base, 📝 draft, ❔ not computed yet, 🟣 merged,

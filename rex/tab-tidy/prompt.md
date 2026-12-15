@@ -44,8 +44,8 @@ certification effort, one feature, or the tooling the person is building.
   and the terminal title. Prefer the most recent topic on screen over an older
   title. Two to four words, such as `ci speedup` or `stream sources`. Don't
   repeat the category or the session name in the task.
-- A pane's `pr` line is the pull request for the branch checked out there.
-  When a tab has one, name the task after it, shortened from its title, unless
+- A pane's `pr` lines are the pull requests its branch or Claude session works
+  on. When a tab has one, name the task after it, shortened from its title, unless
   the screen clearly shows different work. Tabs whose PRs touch the same
   feature should read alike so the relationship shows.
 - A label may start with PR status emoji such as `📝` or `✅`. Another step

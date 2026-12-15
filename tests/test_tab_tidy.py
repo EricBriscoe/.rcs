@@ -10,6 +10,7 @@ import unittest
 REPO = Path(__file__).resolve().parents[1]
 INSTALL = REPO / "rex/tab-tidy/install.sh"
 BADGES = REPO / "rex/tab-tidy/badges.sh"
+PR_STATUS = REPO / "rex/tab-tidy/pr-status.sh"
 
 
 class TabTidyInstallTests(unittest.TestCase):
@@ -116,6 +117,82 @@ esac""",
                 "window rename -s s1 w1 ✅ old name",
                 "window rename -s s1 w2 on main",
             ])
+
+
+class TabTidyPrStatusTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="rcs-tab-pr-")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.checkout = self.root / "checkout"
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        process = {"foreground": {"pid": 42, "cwd": str(self.checkout)}}
+        (self.root / "process.json").write_text(json.dumps(process))
+        stubs = {
+            "rex": f"cat {self.root}/process.json",
+            # `gh pr view [URL]`: the URL's last part, or "branch", names the PR's file.
+            "gh": f"""case "$3" in --*) pr=branch ;; *) pr="${{3##*/}}" ;; esac
+while [ "$1" != --jq ]; do shift; done
+[ -f {self.root}/$pr.json ] && jq -r "$2" {self.root}/$pr.json""",
+        }
+        for name, body in stubs.items():
+            (bin_dir / name).write_text("#!/bin/bash\n" + body + "\n")
+            (bin_dir / name).chmod(0o755)
+        self.env = dict(os.environ, HOME=str(self.root), PATH=f"{bin_dir}:{os.environ['PATH']}")
+
+    def checkout_branch(self, branch):
+        subprocess.run(["git", "init", "-q", "-b", branch, str(self.checkout)], check=True)
+
+    def pr(self, name, number, **fields):
+        pr = {"number": number, "title": "T", "url": f"https://x/pull/{number}", "state": "OPEN",
+              "isDraft": False, "mergeable": "MERGEABLE", "mergeStateStatus": "BLOCKED",
+              "reviewDecision": "REVIEW_REQUIRED", "statusCheckRollup": [], **fields}
+        (self.root / f"{name}.json").write_text(json.dumps(pr))
+
+    def session_prs(self, *numbers):
+        sessions = self.root / ".claude/sessions"
+        project = self.root / ".claude/projects/p"
+        sessions.mkdir(parents=True)
+        project.mkdir(parents=True)
+        (sessions / "42.json").write_text('{"sessionId":"s"}')
+        (project / "s.jsonl").write_text("".join(
+            json.dumps({"type": "pr-link", "prUrl": f"https://x/pull/{n}"}, separators=(",", ":")) + "\n"
+            for n in numbers))
+
+    def status(self):
+        result = subprocess.run(["/bin/bash", str(PR_STATUS), "b1"], env=self.env,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return [" ".join(line.split("\t")[:2]) for line in result.stdout.splitlines()]
+
+    def test_branch_pr_wins_over_session_prs(self):
+        self.checkout_branch("feature")
+        self.pr("branch", 1)
+        self.pr("2", 2)
+        self.session_prs(2)
+        self.assertEqual(self.status(), ["👀 1"])
+
+    def test_session_on_main_shows_its_open_prs_once(self):
+        self.checkout_branch("main")
+        self.pr("2", 2, state="MERGED")
+        self.pr("3", 3)
+        self.pr("4", 4, isDraft=True)
+        self.session_prs(2, 3, 4, 3)
+        self.assertEqual(self.status(), ["👀 3", "📝 4"])
+
+    def test_branch_without_pr_shows_latest_finished_session_pr(self):
+        self.checkout_branch("feature")
+        self.pr("2", 2, state="CLOSED")
+        self.pr("3", 3, state="MERGED")
+        self.session_prs(2, 3)
+        self.assertEqual(self.status(), ["🟣 3"])
+
+    def test_check_in_progress_counts_as_running(self):
+        self.checkout_branch("feature")
+        self.pr("branch", 1, statusCheckRollup=[
+            {"conclusion": "SUCCESS", "status": "COMPLETED"}, {"conclusion": "", "status": "IN_PROGRESS"}])
+        self.assertEqual(self.status(), ["⏳ 1"])
 
 
 if __name__ == "__main__":

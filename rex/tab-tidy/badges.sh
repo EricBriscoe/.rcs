@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start each tab label in a Rex session with one status emoji per pull request
-# its panes have checked out (see pr-status.sh), replacing any earlier ones.
+# its panes work on (see pr-status.sh), replacing any earlier ones.
 # Usage: badges.sh SESSION
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,11 +14,10 @@ rex window ls -s "$session" --json | jq -r '
   badges="" seen=" "
   IFS=',' read -ra block_ids <<<"$blocks"
   for block in "${block_ids[@]}"; do
-    dir="$(rex block call -b "$block" process </dev/null 2>/dev/null | jq -r '.foreground.cwd // .ancestors[0].cwd // empty')" || continue
     while IFS=$'\t' read -r emoji _ _ url _; do
       [[ -n "$url" && "$seen" != *" $url "* ]] || continue
       seen+="$url " badges+="$emoji"
-    done < <("$here/pr-status.sh" "$dir")
+    done < <("$here/pr-status.sh" "$block")
   done
   name="$(perl -pe "s/$badge_re//" <<<"$label")"
   new="${badges:+$badges }$name"
