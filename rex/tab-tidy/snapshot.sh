@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Print a plain-text snapshot of one Rex session's tabs for the tidy agent:
-# each tab's position, ID and label, and for each pane its working directory,
+# Print a plain-text snapshot of one Rex session for the tidy agent: the
+# session's name and ID, then each tab's position, ID and label, and for each pane its working directory,
 # foreground program, terminal title, repository, branch and pull request, and
 # the last screen lines.
 # Usage: snapshot.sh SESSION [LINES]
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-session="$1" lines="${2:-40}"
+session="$1" lines="${2:-120}"
+
+rex session inspect "$session" --json | jq -r '"## Session \(.label)\nsession_id: \(.session_id)\n"'
 
 rex window ls -s "$session" --json | jq -r '
   .windows | to_entries[] |

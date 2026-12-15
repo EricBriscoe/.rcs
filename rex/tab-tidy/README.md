@@ -1,7 +1,8 @@
 # Rex tab tidy
 
-Keeps every Rex session's tabs named `project: task` and grouped by project,
-because tabs open, close and change jobs faster than anyone renames them.
+Keeps Rex organized: tabs sorted into one session per workstream, sessions
+named after their work, and tabs named `category: task`, because tabs open,
+close and change jobs faster than anyone reorganizes them.
 
 ## How it works
 
@@ -9,16 +10,25 @@ because tabs open, close and change jobs faster than anyone renames them.
   (`com.eric.rex-tab-tidy`). It never starts a Rex server itself.
 - **Triggers.** A tab opening or closing, or a terminal changing folder,
   starts a pass after 45s of quiet. Foreground program and title changes
-  only mark the session as changed. Every 10 minutes, a timer tidies
-  sessions that changed since their last pass. One session
-  gets at most one pass every 3 minutes.
-- **A pass** (`tidy.sh SESSION`) takes a text snapshot of the session with
-  `snapshot.sh`: each tab's label, and each pane's folder, program, title and
-  last screen lines. It then runs headless Claude Code on Haiku with
-  `prompt.md`. Haiku applies its own changes, but the only commands it can run
-  are `rex window ls|rename|move` and `rex block capture`. Every other tool
-  call is denied (`--permission-mode dontAsk`). User settings, hooks, plugins
-  and MCP servers are skipped (`--setting-sources ""`, `--strict-mcp-config`).
+  only mark that something changed. Every 10 minutes, a timer runs a pass if
+  anything changed since the last one. Passes are at least 3 minutes apart.
+- **A pass** (`tidy.sh`) covers every session at once. It takes a text
+  snapshot with `snapshot.sh`: each session's name, each tab's label, and
+  each pane's folder, program, title and last screen lines. It then runs
+  headless Claude Code on Haiku with `prompt.md`. Haiku applies its own
+  changes, but the only commands it can run are `rex ls`,
+  `rex window ls|rename|move`, `rex session rename`, `rex block capture` and
+  `new-session.sh`. Every other tool call is denied
+  (`--permission-mode dontAsk`). User settings, hooks, plugins and MCP
+  servers are skipped (`--setting-sources ""`, `--strict-mcp-config`).
+- **Sessions.** Haiku judges the organization as a whole: it moves tabs that
+  serve the same goal into one session, splits a session that mixes
+  unrelated work (`new-session.sh` creates a session from a tab), and names
+  each session after its work. It keeps a tab where it is while it fits, and
+  keeps a session name you chose while it still describes the tabs. `tidy.sh`
+  removes a session once all its tabs have moved away.
+- **Categories.** Within a session, the label's category tells the tabs
+  apart: a ticket, record type or kind of work.
 - **PR status.** Each pane in a GitHub checkout on a branch other than
   `main`/`master` contributes that branch's pull request (`pr-status.sh`, via
   `gh`). The snapshot lists it so Haiku can name the tab after the PR, and
@@ -27,7 +37,7 @@ because tabs open, close and change jobs faster than anyone renames them.
   ⚠️ conflicts, ⬇️ behind base, 📝 draft, ❔ not computed yet, 🟣 merged,
   ⚫ closed. `badges.sh` uses no model; it runs after every pass and every
   5 minutes, since PRs change on GitHub without anything happening in Rex.
-- **Re-sorting.** Each pass re-sorts the whole session. Groups keep the order
+- **Re-sorting.** Each pass re-sorts every session. Groups keep the order
   of their first tab, so tabs only move when a group is split.
 - **Your names win.** A tab you rename yourself is pinned (in
   `~/.local/state/rcs/tab-tidy/pins.json`). It's skipped until its folder
@@ -38,8 +48,7 @@ because tabs open, close and change jobs faster than anyone renames them.
 ```sh
 ./install.sh                     # install or refresh the LaunchAgent (setup.sh does this)
 ./install.sh --uninstall         # stop and remove it
-./tidy.sh "$REX_BLOCK" --dry-run # show what a pass would change in this session
-./tidy.sh "$REX_BLOCK"           # tidy this session now
+./tidy.sh --dry-run              # show what a pass would change
 ./badges.sh "$REX_BLOCK"         # refresh this session's PR emoji now
 tail -f ~/.local/state/rcs/tab-tidy/daemon.log
 ```

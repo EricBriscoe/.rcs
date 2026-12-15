@@ -1,11 +1,11 @@
--- tab-tidy.lua: keep every Rex session's tabs named and grouped.
+-- tab-tidy.lua: keep Rex's sessions and tabs organized and named.
 --
 -- Run with: rex do tab-tidy.lua --all dir=/path/to/rex/tab-tidy
 --
 -- Listens for tabs opening and closing and terminals changing folder or
--- program, waits for things to settle, then runs tidy.sh, which hands the
--- session to Haiku. A timer re-tidies sessions that changed in the meantime,
--- and another keeps each tab's PR status emoji current.
+-- program, waits for things to settle, then runs tidy.sh, which hands every
+-- session to Haiku in one pass. A timer runs a pass when something changed in
+-- the meantime, and another keeps each tab's PR status emoji current.
 -- Tabs the person renames themselves are pinned and left alone until their
 -- folder changes or a different program starts in them.
 
@@ -15,11 +15,11 @@ local BADGES = DIR .. "/badges.sh"
 
 -- Timings in seconds; each can be overridden with a script argument (quiet=5).
 local QUIET = tonumber(rex.args.quiet) or 45      -- quiet after a change before a pass
-local MIN_GAP = tonumber(rex.args.min_gap) or 180 -- fewest seconds between passes of one session
-local TICK = tonumber(rex.args.tick) or 600       -- timer: re-tidy sessions that changed
+local MIN_GAP = tonumber(rex.args.min_gap) or 180 -- fewest seconds between passes
+local TICK = tonumber(rex.args.tick) or 600       -- timer: run a pass if anything changed
 local PR_TICK = tonumber(rex.args.pr_tick) or 300 -- timer: refresh PR status emoji
 local ECHO_WINDOW = 3   -- label changes this soon after a pass are the pass's own
-local PASS_TIMEOUT = 240
+local PASS_TIMEOUT = 480
 
 local SHELLS = { zsh = true, ["-zsh"] = true, bash = true, ["-bash"] = true,
   fish = true, sh = true, login = true }
@@ -28,17 +28,9 @@ local state_dir = (os.getenv("XDG_STATE_HOME") or (os.getenv("HOME") .. "/.local
   .. "/rcs/tab-tidy"
 local pins_file = state_dir .. "/pins.json"
 
-local sessions = {}  -- session_id -> { dirty, last_pass, pass_end, pending, labels }
+-- A pass covers every session, so there is one state for the whole server.
+local s = { dirty = true, last_pass = 0, pass_end = 0, labels = {} }
 local pins = {}      -- window_id -> { cwd = ..., program = ... }
-
-local function S(sid)
-  local s = sessions[sid]
-  if not s then
-    s = { dirty = true, last_pass = 0, pass_end = 0, labels = {} }
-    sessions[sid] = s
-  end
-  return s
-end
 
 local function load_pins()
   local f = io.open(pins_file, "r")
@@ -55,63 +47,81 @@ local function save_pins()
   f:close()
 end
 
-local function window_labels(sid)
-  local view = rex.session.view{ session_id = sid }
-  local labels, ids = {}, {}
-  for _, w in ipairs((view and view.windows) or {}) do
-    labels[w.window_id] = w.label
-    ids[#ids + 1] = w.window_id
+local function session_ids()
+  local list = rex.call("session.list")
+  local ids = {}
+  for _, info in ipairs((list and list.sessions) or {}) do
+    ids[#ids + 1] = info.session_id
   end
-  return labels, ids
+  return ids
 end
 
-local function pinned_in(sid)
-  local _, ids = window_labels(sid)
-  local list = {}
-  for _, wid in ipairs(ids) do
-    if pins[wid] then list[#list + 1] = wid end
+local function window_labels()
+  local labels = {}
+  for _, sid in ipairs(session_ids()) do
+    local view = rex.session.view{ session_id = sid }
+    for _, w in ipairs((view and view.windows) or {}) do
+      labels[w.window_id] = w.label
+    end
   end
+  return labels
+end
+
+-- Pinned tabs that still exist. Pins are dropped here, not when a tab
+-- closes, because moving a tab to another session closes and reopens it.
+local function pinned()
+  local labels, list, dropped = window_labels(), {}, false
+  for wid in pairs(pins) do
+    if labels[wid] then
+      list[#list + 1] = wid
+    else
+      pins[wid] = nil
+      dropped = true
+    end
+  end
+  if dropped then save_pins() end
   return table.concat(list, ",")
 end
 
-local function pass(sid)
-  local s = S(sid)
+local function pass()
   s.pending = nil
   local wait = MIN_GAP - (os.time() - s.last_pass)
   if wait > 0 then
-    s.pending = rex.after(wait, function() pass(sid) end)
+    s.pending = rex.after(wait, pass)
     return
   end
   if s.running then return end
   s.dirty = false
   s.last_pass = os.time()
-  -- Other handlers keep running while the pass waits, so window_label_changed
-  -- events from the pass's own renames arrive while s.running is set.
+  -- Other handlers keep running while the pass waits, so events from the
+  -- pass's own renames and moves arrive while s.running is set.
   s.running = true
   -- Don't wrap this in pcall: inside pcall, rex.exec returns before the
   -- command finishes, and the pass's renames then look like the person's.
-  local r, err = rex.exec({ TIDY, sid }, {
+  local r, err = rex.exec({ TIDY }, {
     timeout = PASS_TIMEOUT,
-    env = { TAB_TIDY_PINNED = pinned_in(sid), REX_BLOCK = false },
+    env = { TAB_TIDY_PINNED = pinned(), REX_BLOCK = false, REX_SESSION = false },
   })
-  s.labels = window_labels(sid)
+  s.labels = window_labels()
   s.pass_end = os.time()
   s.running = false
   if not r then
-    rex.log("error", sid .. ": " .. tostring(err))
+    rex.log("error", tostring(err))
   elseif not r.ok then
-    rex.log("warn", sid .. ": tidy exited " .. tostring(r.code) .. " " .. (r.stderr or ""))
+    rex.log("warn", "tidy exited " .. tostring(r.code) .. " " .. (r.stderr or ""))
   else
     local summary = r.stdout:gsub("%s+$", "")
-    rex.log(sid .. ": " .. (summary ~= "" and summary or "pass finished"))
+    rex.log(summary ~= "" and summary or "pass finished")
   end
 end
 
-local function schedule(sid)
-  local s = S(sid)
+-- The pass's own moves between sessions open and close tabs too; those must
+-- not start another pass.
+local function schedule()
+  if s.running then return end
   s.dirty = true
   if s.pending then s.pending:cancel() end
-  s.pending = rex.after(QUIET, function() pass(sid) end)
+  s.pending = rex.after(QUIET, pass)
 end
 
 local function window_of(block_id)
@@ -136,18 +146,11 @@ local function maybe_unpin(block_id, key, value)
   end
 end
 
-rex.on("window_created", function(ctx) schedule(ctx.session_id) end)
+rex.on("window_created", schedule)
 
-rex.on("window_closed", function(ctx, ev)
-  if pins[ev.window_id] then
-    pins[ev.window_id] = nil
-    save_pins()
-  end
-  schedule(ctx.session_id)
-end)
+rex.on("window_closed", schedule)
 
 rex.on("window_label_changed", function(ctx, ev)
-  local s = S(ctx.session_id)
   if s.running then return end                               -- the pass's own rename
   if os.time() - s.pass_end <= ECHO_WINDOW then return end  -- delivered just after it
   if s.labels[ev.window_id] == ev.label then return end      -- the pass's own label
@@ -158,7 +161,7 @@ end)
 
 rex.on("terminal.pwd_changed", function(ctx, ev)
   maybe_unpin(ctx.block_id, "cwd", ev.pwd)
-  schedule(ctx.session_id)
+  schedule()
 end)
 
 rex.on("terminal.process_changed", function(ctx, ev)
@@ -167,50 +170,33 @@ rex.on("terminal.process_changed", function(ctx, ev)
   if program and not SHELLS[program] then
     maybe_unpin(ctx.block_id, "program", program)
   end
-  S(ctx.session_id).dirty = true
+  s.dirty = true
 end)
 
 -- Every shell command changes the foreground program, and titles change
--- constantly while agents work, so these only mark the session for the next
--- timer pass instead of scheduling one.
-rex.on("terminal.title_changed", function(ctx) S(ctx.session_id).dirty = true end)
-
-rex.on("session_destroyed", function(ctx, ev)
-  local sid = ev.session_id or ctx.session_id
-  local s = sessions[sid]
-  if s and s.pending then s.pending:cancel() end
-  sessions[sid] = nil
-end)
+-- constantly while agents work, so these only mark that something changed
+-- for the next timer pass instead of scheduling one.
+rex.on("terminal.title_changed", function() s.dirty = true end)
 
 -- PR status changes on GitHub without anything happening in Rex, so a cheap
 -- non-agent step refreshes the emoji on a timer. Its renames are marked as the
 -- pass's own the same way.
 rex.every(PR_TICK, function()
-  local list = rex.call("session.list")
-  for _, info in ipairs((list and list.sessions) or {}) do
-    local sid = info.session_id
-    local s = S(sid)
-    if not s.running then
-      s.running = true
-      local r, err = rex.exec({ BADGES, sid }, { timeout = PASS_TIMEOUT, env = { REX_BLOCK = false } })
-      s.labels = window_labels(sid)
-      s.pass_end = os.time()
-      s.running = false
-      if not r or not r.ok then
-        rex.log("warn", sid .. ": badges " .. tostring(err or (r.stderr or "")))
-      end
+  if s.running then return end
+  s.running = true
+  for _, sid in ipairs(session_ids()) do
+    local r, err = rex.exec({ BADGES, sid }, { timeout = PASS_TIMEOUT, env = { REX_BLOCK = false } })
+    if not r or not r.ok then
+      rex.log("warn", sid .. ": badges " .. tostring(err or (r.stderr or "")))
     end
   end
+  s.labels = window_labels()
+  s.pass_end = os.time()
+  s.running = false
 end)
 
 rex.every(TICK, function()
-  local list = rex.call("session.list")
-  for _, info in ipairs((list and list.sessions) or {}) do
-    local s = S(info.session_id)
-    if s.dirty and not s.pending and not s.running then
-      pass(info.session_id)
-    end
-  end
+  if s.dirty and not s.pending and not s.running then pass() end
 end)
 
 load_pins()
