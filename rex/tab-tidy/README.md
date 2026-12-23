@@ -76,6 +76,9 @@ costs nothing.
   that report their folder to the terminal, and the shells here don't.
 - A session's first tab is created before a script can hear that session's
   events, so `session_created` is what starts a pass for a new session.
+- Agents must not name sessions after their own task, or they undo the names
+  a pass chose. `rex skill setup --session-naming=false` turns that off in
+  the Rex SessionStart hook, and later runs of `rex skill setup` keep it.
 - Window-label events carry no client ID. The pass's own renames are told
   apart by timing (they arrive while the pass runs) and by matching the
   labels read after the pass.

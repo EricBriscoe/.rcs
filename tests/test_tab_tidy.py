@@ -10,6 +10,7 @@ import unittest
 
 REPO = Path(__file__).resolve().parents[1]
 INSTALL = REPO / "rex/tab-tidy/install.sh"
+TIDY = REPO / "rex/tab-tidy/tidy.sh"
 BADGES = REPO / "rex/tab-tidy/badges.sh"
 PR_STATUS = REPO / "rex/tab-tidy/pr-status.sh"
 
@@ -194,6 +195,89 @@ while [ "$1" != --jq ]; do shift; done
         self.pr("branch", 1, statusCheckRollup=[
             {"conclusion": "SUCCESS", "status": "COMPLETED"}, {"conclusion": "", "status": "IN_PROGRESS"}])
         self.assertEqual(self.status(), ["⏳ 1"])
+
+
+class TabTidyPassTests(unittest.TestCase):
+    """tidy.sh and snapshot.sh against a rex with one tab in `work` and an empty `old`."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="rcs-tab-pass-")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        checkout = self.root / "checkout"
+        subprocess.run(["git", "init", "-q", "-b", "feature", str(checkout)], check=True)
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        files = {
+            "sessions.json": {"sessions": [{"session_id": "s1"}, {"session_id": "s2"}]},
+            "s1.json": {"session_id": "s1", "label": "work", "windows": [
+                {"window_id": "w1", "label": "ci: speedup", "layers": [{"blocks": [
+                    {"block_id": "b1", "flavor": "com.superlogical.terminal.shell"}]}]}]},
+            "s2.json": {"session_id": "s2", "label": "old", "windows": []},
+            "process.json": {"foreground": {"cwd": str(checkout), "argv0": "claude"}},
+            "title.json": {"title": "topic"},
+        }
+        for name, content in files.items():
+            (self.root / name).write_text(json.dumps(content))
+        (self.root / "screen").write_text("hello\n\n❯ \n────\nlast line\n")
+        stubs = {
+            "rex": f"""case "$1 $2" in
+  "ls --json") cat {self.root}/sessions.json ;;
+  "session inspect") cat {self.root}/$3.json ;;
+  "window ls") cat {self.root}/$4.json ;;
+  "block call") cat {self.root}/$5.json ;;
+  "block capture") cat {self.root}/screen ;;
+  *) printf '%s\\n' "$*" >> {self.root}/calls ;;
+esac""",
+            "claude": f'printf "%s\\n" "$@" > {self.root}/args; cat > {self.root}/prompt; echo done',
+            "gh": "exit 1",
+        }
+        for name, body in stubs.items():
+            (bin_dir / name).write_text("#!/bin/bash\n" + body + "\n")
+            (bin_dir / name).chmod(0o755)
+        self.env = dict(os.environ, HOME=str(self.root), PATH=f"{bin_dir}:{os.environ['PATH']}")
+        self.env.pop("XDG_STATE_HOME", None)
+
+    def tidy(self, *args, **env):
+        return subprocess.run(["/bin/bash", str(TIDY), *args], env=dict(self.env, **env),
+                              capture_output=True, text=True, timeout=30)
+
+    def allowed(self):
+        args = (self.root / "args").read_text().splitlines()
+        return args[args.index("--allowedTools") + 1:args.index("--max-turns")]
+
+    def test_pass_gives_the_model_the_snapshot_and_only_tab_commands(self):
+        result = self.tidy(TAB_TIDY_PINNED="w1,w9")
+        self.assertEqual((result.returncode, result.stdout), (0, "done\n"), result.stderr)
+        new_session = str(TIDY.parent / "new-session.sh")
+        self.assertEqual(self.allowed(), [
+            "Bash(rex ls:*)", "Bash(rex window ls:*)", "Bash(rex block capture:*)",
+            "Bash(rex window rename:*)", "Bash(rex window move:*)",
+            "Bash(rex session rename:*)", f"Bash({new_session}:*)"])
+        prompt = (self.root / "prompt").read_text()
+        self.assertIn(f"`{new_session} 'name' WINDOW_ID`", prompt)
+        self.assertIn("## Pinned\n- w1\n- w9\n", prompt)
+        self.assertIn("## Session work\nsession_id: s1\n\n### Tab 1\nwindow_id: w1\nlabel: ci: speedup\n"
+                      "- pane b1\n  cwd: ~/checkout\n  program: claude\n  title: topic\n"
+                      "  repo: checkout\n  branch: feature\n", prompt)
+        self.assertIn("    | hello\n    | last line\n", prompt)
+        # The session with no tabs left is removed.
+        self.assertEqual((self.root / "calls").read_text().splitlines(), ["kill s2"])
+
+    def test_dry_run_cannot_change_anything(self):
+        result = self.tidy("--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.allowed(),
+                         ["Bash(rex ls:*)", "Bash(rex window ls:*)", "Bash(rex block capture:*)"])
+        self.assertIn("DRY RUN", (self.root / "prompt").read_text())
+        self.assertFalse((self.root / "calls").exists())
+
+    def test_skips_while_another_pass_runs(self):
+        (self.root / ".local/state/rcs/tab-tidy/lock").mkdir(parents=True)
+        result = self.tidy()
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("already running", result.stderr)
+        self.assertFalse((self.root / "args").exists())
 
 
 @unittest.skipUnless(
