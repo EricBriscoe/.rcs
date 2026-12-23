@@ -79,7 +79,8 @@ Use only these commands, one per call, with full IDs from the snapshot:
 - `rex session rename SESSION_ID 'new name'`
 - `rex window rename WINDOW_ID 'new label'`
 - `rex window move WINDOW_ID --index N` (positions start at 1)
-- `rex window ls -s SESSION_ID --json` and `rex ls --json` to check the result
+- `rex window ls -s SESSION_ID --json` and `rex ls --json` to check the result.
+  Run them plain: a pipe or any other command is denied
 - `rex block capture -b BLOCK_ID` only if the snapshot isn't enough to name a
   tab
 
