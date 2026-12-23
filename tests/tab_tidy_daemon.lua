@@ -87,6 +87,8 @@ check(#timers, 1, "passes scheduled by a new session")
 check(settle(), 1, "pass after session_created")
 check(pinned(), false, "pinned by the pass's own rename")
 during_pass = nil
+emit("window_created", { window_id = "w1" })
+check(#timers, 0, "passes scheduled by the pass's own tab moves")
 now = now + 60
 
 -- Changes that don't mean new work start nothing.

@@ -20,7 +20,7 @@ local QUIET = tonumber(rex.args.quiet) or 45      -- quiet after a change before
 local MIN_GAP = tonumber(rex.args.min_gap) or 180 -- fewest seconds between passes
 local TICK = tonumber(rex.args.tick) or 600       -- timer: run a pass if anything changed
 local PR_TICK = tonumber(rex.args.pr_tick) or 300 -- timer: refresh PR status emoji
-local ECHO_WINDOW = 3   -- label changes this soon after a pass are the pass's own
+local ECHO_WINDOW = 3   -- events this soon after a pass are the pass's own
 local PASS_TIMEOUT = 480
 
 -- What the program in a tab reports it is doing (Rex's program status), most
@@ -181,9 +181,9 @@ local function pass()
 end
 
 -- The pass's own moves between sessions open and close tabs too; those must
--- not start another pass.
+-- not start another pass. Some are delivered just after it ends.
 local function schedule()
-  if s.running then return end
+  if s.running or os.time() - s.pass_end <= ECHO_WINDOW then return end
   s.dirty = true
   if s.pending then s.pending:cancel() end
   s.pending = rex.after(QUIET, pass)
