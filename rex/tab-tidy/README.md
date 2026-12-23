@@ -8,9 +8,11 @@ close and change jobs faster than anyone reorganizes them.
 
 - `tab-tidy.lua` runs under `rex do --all`, kept alive by a LaunchAgent
   (`com.eric.rex-tab-tidy`). It never starts a Rex server itself.
-- **Triggers.** A tab opening or closing, or a terminal changing folder,
-  starts a pass after 45s of quiet. Foreground program and title changes
-  only mark that something changed. Every 10 minutes, a timer runs a pass if
+- **Triggers.** A session or tab opening, a tab closing, a shell changing
+  folder, or a terminal title changing starts a pass after 45s of quiet. An
+  agent's title is the topic of its conversation, so tabs are renamed soon
+  after their work changes. Other foreground program changes only mark that
+  something changed. Every 10 minutes, a timer runs a pass if
   anything changed since the last one. Passes are at least 3 minutes apart.
 - **A pass** (`tidy.sh`) covers every session at once. It takes a text
   snapshot with `snapshot.sh`: each session's name, each tab's label, and
@@ -69,6 +71,11 @@ costs nothing.
 - `rex.exec` must not be wrapped in `pcall`. Inside `pcall` it returns before
   the command finishes, and the pass's renames get pinned as if you'd made
   them.
+- A shell's folder comes from `terminal.process_changed`, which carries the
+  foreground program's folder. `terminal.pwd_changed` only fires for shells
+  that report their folder to the terminal, and the shells here don't.
+- A session's first tab is created before a script can hear that session's
+  events, so `session_created` is what starts a pass for a new session.
 - Window-label events carry no client ID. The pass's own renames are told
   apart by timing (they arrive while the pass runs) and by matching the
   labels read after the pass.

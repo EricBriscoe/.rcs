@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -193,6 +194,22 @@ while [ "$1" != --jq ]; do shift; done
         self.pr("branch", 1, statusCheckRollup=[
             {"conclusion": "SUCCESS", "status": "COMPLETED"}, {"conclusion": "", "status": "IN_PROGRESS"}])
         self.assertEqual(self.status(), ["⏳ 1"])
+
+
+@unittest.skipUnless(
+    shutil.which("rex") and subprocess.run(
+        ["rex", "--autostart=false", "whoami"], capture_output=True).returncode == 0,
+    "needs a running Rex server")
+class TabTidyDaemonTests(unittest.TestCase):
+    def test_triggers_and_pins(self):
+        with tempfile.TemporaryDirectory(prefix="rcs-tab-tidy-") as state:
+            (Path(state) / "rcs/tab-tidy").mkdir(parents=True)
+            result = subprocess.run(
+                ["rex", "--autostart=false", "do", str(REPO / "tests/tab_tidy_daemon.lua"),
+                 f"script={REPO / 'rex/tab-tidy/tab-tidy.lua'}"],
+                env=dict(os.environ, XDG_STATE_HOME=state),
+                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

@@ -2,8 +2,8 @@
 --
 -- Run with: rex do tab-tidy.lua --all dir=/path/to/rex/tab-tidy
 --
--- Listens for tabs opening and closing and terminals changing folder or
--- program, waits for things to settle, then runs tidy.sh, which hands every
+-- Listens for sessions and tabs opening and closing and terminals changing
+-- folder, title or program, waits for things to settle, then runs tidy.sh, which hands every
 -- session to Haiku in one pass. A timer runs a pass when something changed in
 -- the meantime, and another keeps each tab's PR status emoji current.
 -- Tabs the person renames themselves are pinned and left alone until their
@@ -30,7 +30,14 @@ local pins_file = state_dir .. "/pins.json"
 
 -- A pass covers every session, so there is one state for the whole server.
 local s = { dirty = true, last_pass = 0, pass_end = 0, labels = {} }
-local pins = {}      -- window_id -> { cwd = ..., program = ... }
+local pins = {}      -- window_id -> { label = ..., program = ... }
+local seen = {}      -- block_id -> { cwd = its shell's folder, title = ... }
+
+-- launchd's log file has no times of its own.
+local function log(level, msg)
+  if not msg then level, msg = "info", level end
+  rex.log(level, os.date("%m-%d %H:%M:%S ") .. msg)
+end
 
 local function load_pins()
   local f = io.open(pins_file, "r")
@@ -106,12 +113,12 @@ local function pass()
   s.pass_end = os.time()
   s.running = false
   if not r then
-    rex.log("error", tostring(err))
+    log("error", tostring(err))
   elseif not r.ok then
-    rex.log("warn", "tidy exited " .. tostring(r.code) .. " " .. (r.stderr or ""))
+    log("warn", "tidy exited " .. tostring(r.code) .. " " .. (r.stderr or ""))
   else
     local summary = r.stdout:gsub("%s+$", "")
-    rex.log(summary ~= "" and summary or "pass finished")
+    log(summary ~= "" and summary or "pass finished")
   end
 end
 
@@ -129,22 +136,35 @@ local function window_of(block_id)
   return d and (d.window_id or (d.block and d.block.window_id))
 end
 
+local function unpin(wid, why)
+  if not wid or not pins[wid] then return end
+  pins[wid] = nil
+  save_pins()
+  log("unpinned " .. wid .. " (" .. why .. ")")
+end
+
 -- A pinned tab is released when its terminal moves to another folder or
--- starts a different (non-shell) program than the one it had when pinned.
-local function maybe_unpin(block_id, key, value)
-  if not block_id or value == nil or next(pins) == nil then return end
+-- starts a different (non-shell) program than the first one it ran while pinned.
+local function maybe_unpin(block_id, program)
+  if next(pins) == nil then return end
   local wid = window_of(block_id)
   local pin = wid and pins[wid]
   if not pin then return end
-  if pin[key] == nil then
-    pin[key] = value
+  if pin.program == nil then
+    pin.program = program
     save_pins()
-  elseif pin[key] ~= value then
-    pins[wid] = nil
-    save_pins()
-    rex.log("unpinned " .. wid .. " (" .. key .. " changed)")
+  elseif pin.program ~= program then
+    unpin(wid, "program changed")
   end
 end
+
+local function B(block_id)
+  seen[block_id] = seen[block_id] or {}
+  return seen[block_id]
+end
+
+-- A session's first tab is created before its events can be heard.
+rex.on("session_created", schedule)
 
 rex.on("window_created", schedule)
 
@@ -156,27 +176,41 @@ rex.on("window_label_changed", function(ctx, ev)
   if s.labels[ev.window_id] == ev.label then return end      -- the pass's own label
   pins[ev.window_id] = { label = ev.label }
   save_pins()
-  rex.log("pinned " .. ev.window_id .. " as " .. tostring(ev.label))
+  log("pinned " .. ev.window_id .. " as " .. tostring(ev.label))
 end)
 
-rex.on("terminal.pwd_changed", function(ctx, ev)
-  maybe_unpin(ctx.block_id, "cwd", ev.pwd)
-  schedule()
-end)
-
+-- A shell's folder is read from here rather than terminal.pwd_changed, which
+-- only fires for shells that report their folder to the terminal. Every shell
+-- command changes the foreground program, so other changes only mark that
+-- something changed for the next timer pass.
 rex.on("terminal.process_changed", function(ctx, ev)
   local fg = ev.foreground or {}
   local program = fg.argv0 or fg.name
-  if program and not SHELLS[program] then
-    maybe_unpin(ctx.block_id, "program", program)
-  end
   s.dirty = true
+  if not program or not ctx.block_id then return end
+  if not SHELLS[program] then
+    maybe_unpin(ctx.block_id, program)
+  elseif fg.cwd then
+    local b = B(ctx.block_id)
+    local old = b.cwd
+    b.cwd = fg.cwd
+    if old and old ~= fg.cwd then
+      unpin(window_of(ctx.block_id), "folder changed")
+      schedule()
+    end
+  end
 end)
 
--- Every shell command changes the foreground program, and titles change
--- constantly while agents work, so these only mark that something changed
--- for the next timer pass instead of scheduling one.
-rex.on("terminal.title_changed", function() s.dirty = true end)
+-- An agent's title is the topic of its conversation, so a new title means the
+-- tab's work has changed. Shells set the same title again at every prompt.
+rex.on("terminal.title_changed", function(ctx, ev)
+  local b = B(ctx.block_id)
+  local old = b.title
+  b.title = ev.title
+  if old and old ~= ev.title then schedule() end
+end)
+
+rex.on("block_closed", function(_, ev) seen[ev.block_id] = nil end)
 
 -- PR status changes on GitHub without anything happening in Rex, so a cheap
 -- non-agent step refreshes the emoji on a timer. Its renames are marked as the
@@ -187,7 +221,7 @@ rex.every(PR_TICK, function()
   for _, sid in ipairs(session_ids()) do
     local r, err = rex.exec({ BADGES, sid }, { timeout = PASS_TIMEOUT, env = { REX_BLOCK = false } })
     if not r or not r.ok then
-      rex.log("warn", sid .. ": badges " .. tostring(err or (r.stderr or "")))
+      log("warn", sid .. ": badges " .. tostring(err or (r.stderr or "")))
     end
   end
   s.labels = window_labels()
@@ -200,4 +234,4 @@ rex.every(TICK, function()
 end)
 
 load_pins()
-rex.log("tab-tidy: watching every session (" .. TIDY .. ")")
+log("tab-tidy: watching every session (" .. TIDY .. ")")
