@@ -5,11 +5,13 @@
 -- Listens for sessions and tabs opening and closing and terminals changing
 -- folder, title or program, waits for things to settle, then runs tidy.sh, which hands every
 -- session to Haiku in one pass. A timer runs a pass when something changed in
--- the meantime, and another keeps each tab's PR status emoji current.
+-- the meantime, and another keeps each tab's PR status emoji current. Each
+-- label starts with an emoji for what the agent in the tab is doing.
 -- Tabs the person renames themselves are pinned and left alone until their
 -- folder changes or a different program starts in them.
 
 local DIR = rex.args.dir or error("pass dir=/path/to/rex/tab-tidy", 0)
+local TERMINAL = "com.superlogical.terminal"
 local TIDY = DIR .. "/tidy.sh"
 local BADGES = DIR .. "/badges.sh"
 
@@ -20,6 +22,12 @@ local TICK = tonumber(rex.args.tick) or 600       -- timer: run a pass if anythi
 local PR_TICK = tonumber(rex.args.pr_tick) or 300 -- timer: refresh PR status emoji
 local ECHO_WINDOW = 3   -- label changes this soon after a pass are the pass's own
 local PASS_TIMEOUT = 480
+
+-- What the program in a tab reports it is doing (Rex's program status), most
+-- urgent first: a tab with several panes shows the first of these it has.
+local STATES = { "blocked", "error", "done", "working", "idle" }
+local STATE_EMOJI = { blocked = "✋", error = "💥", done = "🏁", working = "🏃", idle = "💤" }
+local PR_EMOJI = { "🟣", "⚫", "📝", "⚠️", "❌", "⏳", "🔁", "✅", "⬇️", "❔", "👀" }  -- as badges.sh
 
 local SHELLS = { zsh = true, ["-zsh"] = true, bash = true, ["-bash"] = true,
   fish = true, sh = true, login = true }
@@ -90,6 +98,55 @@ local function pinned()
   return table.concat(list, ",")
 end
 
+-- Split a label into its PR emoji and its name, dropping any state emoji.
+local function split_label(label)
+  local badges, name, found = "", label, true
+  while found do
+    found = false
+    for _, e in ipairs(PR_EMOJI) do
+      if name:sub(1, #e) == e then badges, name, found = badges .. e, name:sub(#e + 1), true end
+    end
+    for _, e in pairs(STATE_EMOJI) do
+      if name:sub(1, #e) == e then name, found = name:sub(#e + 1), true end
+    end
+  end
+  if name ~= label then name = name:gsub("^ ", "") end
+  return badges, name
+end
+
+-- Start every tab's label with the state its programs report. The renames are
+-- recorded in s.labels so they aren't taken for the person's.
+local function restate()
+  s.restating = nil
+  for _, sid in ipairs(session_ids()) do
+    local view = rex.session.view{ session_id = sid }
+    for _, w in ipairs((view and view.windows) or {}) do
+      local has = {}
+      for _, layer in ipairs(w.layers or {}) do
+        for _, b in ipairs(layer.blocks or {}) do
+          local r = b.flavor == TERMINAL .. ".shell" and rex.block.call(TERMINAL, "program_status",
+            { session_id = sid, block_id = b.block_id })
+          for _, record in ipairs((r and r.records) or {}) do
+            -- The record without an id is the program itself; the others are its tasks.
+            if not record.id then has[record.state] = true end
+          end
+        end
+      end
+      local badges, name = split_label(w.label)
+      local state = ""
+      for i = #STATES, 1, -1 do
+        if has[STATES[i]] then state = STATE_EMOJI[STATES[i]] end
+      end
+      local prefix = state .. badges
+      local label = (prefix ~= "" and prefix .. " " or "") .. name
+      if label ~= w.label then
+        s.labels[w.window_id] = label
+        rex.session.set_window_label{ session_id = sid, window_id = w.window_id, label = label }
+      end
+    end
+  end
+end
+
 local function pass()
   s.pending = nil
   local wait = MIN_GAP - (os.time() - s.last_pass)
@@ -109,6 +166,7 @@ local function pass()
     timeout = PASS_TIMEOUT,
     env = { TAB_TIDY_PINNED = pinned(), REX_BLOCK = false, REX_SESSION = false },
   })
+  restate()
   s.labels = window_labels()
   s.pass_end = os.time()
   s.running = false
@@ -163,6 +221,12 @@ local function B(block_id)
   return seen[block_id]
 end
 
+-- A pass puts the states back itself when it ends.
+local function schedule_restate()
+  if s.running or s.restating then return end
+  s.restating = rex.after(1, restate)
+end
+
 -- A session's first tab is created before its events can be heard.
 rex.on("session_created", schedule)
 
@@ -176,6 +240,7 @@ rex.on("window_label_changed", function(ctx, ev)
   if s.labels[ev.window_id] == ev.label then return end      -- the pass's own label
   pins[ev.window_id] = { label = ev.label }
   save_pins()
+  schedule_restate()
   log("pinned " .. ev.window_id .. " as " .. tostring(ev.label))
 end)
 
@@ -212,6 +277,9 @@ end)
 
 rex.on("block_closed", function(_, ev) seen[ev.block_id] = nil end)
 
+rex.on("terminal.program_status_changed", schedule_restate)
+rex.on("terminal.program_status_removed", schedule_restate)
+
 -- PR status changes on GitHub without anything happening in Rex, so a cheap
 -- non-agent step refreshes the emoji on a timer. Its renames are marked as the
 -- pass's own the same way.
@@ -224,6 +292,7 @@ rex.every(PR_TICK, function()
       log("warn", sid .. ": badges " .. tostring(err or (r.stderr or "")))
     end
   end
+  restate()
   s.labels = window_labels()
   s.pass_end = os.time()
   s.running = false
@@ -234,4 +303,5 @@ rex.every(TICK, function()
 end)
 
 load_pins()
+schedule_restate()
 log("tab-tidy: watching every session (" .. TIDY .. ")")

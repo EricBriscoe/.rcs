@@ -91,7 +91,7 @@ class TabTidyBadgesTests(unittest.TestCase):
                 {"window_id": "w1", "label": "📝⚠️ old name", "layers": [{"blocks": [
                     {"block_id": "b1", "flavor": "com.superlogical.terminal.shell"},
                     {"block_id": "b2", "flavor": "com.superlogical.terminal.shell"}]}]},
-                {"window_id": "w2", "label": "✅ on main", "layers": [{"blocks": [
+                {"window_id": "w2", "label": "🏃✅ on main", "layers": [{"blocks": [
                     {"block_id": "b3", "flavor": "com.superlogical.terminal.shell"}]}]},
             ]}
             pr = {"number": 7, "title": "T", "url": "https://x/pull/7", "state": "OPEN",
@@ -117,7 +117,7 @@ esac""",
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((root / "renames").read_text().splitlines(), [
                 "window rename -s s1 w1 ✅ old name",
-                "window rename -s s1 w2 on main",
+                "window rename -s s1 w2 🏃 on main",
             ])
 
 

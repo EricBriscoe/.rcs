@@ -3,7 +3,9 @@
 --   rex do tab_tidy_daemon.lua script=/path/to/tab-tidy.lua
 
 local handlers, timers, passes = {}, {}, 0
-local windows = { s1 = { { window_id = "w1", label = "Window 1" } } }
+local windows = { s1 = { { window_id = "w1", label = "Window 1", layers = { { blocks = {
+  { block_id = "b1", flavor = "com.superlogical.terminal.shell" } } } } } } }
+local status = {}  -- the states the tab's one terminal reports
 local during_pass  -- called while the fake tidy.sh "runs"
 local now = 1000   -- the script's clock, in seconds
 
@@ -27,7 +29,12 @@ local fake = {
     return { ok = true, stdout = "" }
   end,
   call = function() return { sessions = { { session_id = "s1" } } } end,
+  block = { call = function() return { records = status } end },
   session = {
+    set_window_label = function(a)
+      windows.s1[1].label = a.label
+      handlers.window_label_changed({ session_id = "s1" }, { window_id = "w1", label = a.label })
+    end,
     view = function(a) return { windows = windows[a.session_id] or {} } end,
     describe_block = function() return { window_id = "w1" } end,
   },
@@ -66,6 +73,8 @@ local function pinned()
   return pins.w1 ~= nil
 end
 
+settle()  -- the labelling of states at startup
+
 local shell = { foreground = { argv0 = "-zsh", cwd = "/a" } }
 
 -- A new session gets a pass, and the pass's own rename is not a pin.
@@ -103,3 +112,16 @@ emit("terminal.process_changed", { foreground = { argv0 = "-zsh", cwd = "/b" } }
 check(pinned(), true, "still pinned in the same folder")
 emit("terminal.process_changed", shell, "b1")
 check(pinned(), false, "pinned after a folder change")
+
+-- The label starts with the agent's state, after any PR emoji are kept, and
+-- that rename is not a pin. A background task's state doesn't count.
+windows.s1[1].label = "🏁✅ a: shell"
+status = { { state = "working" }, { state = "blocked", id = "task" } }
+emit("terminal.program_status_changed", {}, "b1")
+settle()
+check(windows.s1[1].label, "🏃✅ a: shell", "label of a working tab")
+status = {}
+emit("terminal.program_status_removed", {}, "b1")
+settle()
+check(windows.s1[1].label, "✅ a: shell", "label of a tab with no state")
+check(pinned(), false, "pinned by a state change")

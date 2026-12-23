@@ -48,7 +48,7 @@ certification effort, one feature, or the tooling the person is building.
   on. When a tab has one, name the task after it, shortened from its title, unless
   the screen clearly shows different work. Tabs whose PRs touch the same
   feature should read alike so the relationship shows.
-- A label may start with PR status emoji such as `📝` or `✅`. Another step
+- A label may start with status emoji such as `🏃`, `📝` or `✅`. Another step
   adds and updates them. Leave them out of the 28 characters and out of any
   label you write, and ignore them when deciding whether a label is accurate.
 - A tab with a pull request is named after it even when its shell is idle.

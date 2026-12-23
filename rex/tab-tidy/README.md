@@ -41,6 +41,11 @@ close and change jobs faster than anyone reorganizes them.
   ⚠️ conflicts, ⬇️ behind base, 📝 draft, ❔ not computed yet, 🟣 merged,
   ⚫ closed. `badges.sh` uses no model; it runs after every pass and every
   5 minutes, since PRs change on GitHub without anything happening in Rex.
+- **Agent state.** Each label starts with what the tab's agent reports it is
+  doing (Rex's program status, which Claude Code sets): 🏃 working, ✋ blocked
+  on you, 🏁 finished and not yet looked at, 💤 idle, 💥 failed. A tab with
+  several panes shows the most urgent. `tab-tidy.lua` updates it within a
+  second or two of a change, with no model. A plain shell has none.
 - **Re-sorting.** Each pass re-sorts every session. Groups keep the order
   of their first tab, so tabs only move when a group is split.
 - **Your names win.** A tab you rename yourself is pinned (in
