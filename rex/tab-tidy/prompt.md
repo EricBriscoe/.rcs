@@ -11,8 +11,10 @@ certification effort, one feature, or the tooling the person is building.
 
 - Put tabs that serve the same goal in the same session, even when their
   tickets differ. Tabs on the same ticket always belong together.
-- Aim for two to eight tabs per session. Merge a session of one tab into the
-  session it fits. Keep a session of one only for work unrelated to the rest.
+- Aim for two to eight tabs per session. Merge a session of one tab with a
+  generated name (see below) into the session it fits. When the name describes
+  its tab, leave the session alone unless another session works on the same
+  ticket or feature; a loosely similar topic isn't enough.
 - Split a session that mixes unrelated workstreams. Move the smaller group
   out, into an existing session it fits or a new one.
 - Don't split a session of eight or fewer tabs because some of its tabs form

@@ -28,7 +28,8 @@ trap 'rmdir "$lock" 2>/dev/null || true' EXIT
 
 sessions() { rex ls --json </dev/null | jq -r '.sessions[].session_id'; }
 
-snapshot="$(sessions | while read -r session; do "$here/snapshot.sh" "$session" </dev/null; done)"
+# A session can close while the pass runs; that must not stop the others.
+snapshot="$(sessions | while read -r session; do "$here/snapshot.sh" "$session" </dev/null || true; done)"
 if [[ -z "$snapshot" ]]; then
   exit 0
 fi
@@ -80,6 +81,6 @@ sessions | while read -r session; do
   if [[ "$(rex window ls -s "$session" --json </dev/null | jq '.windows | length')" == 0 ]]; then
     rex kill "$session" </dev/null >/dev/null
   else
-    "$here/badges.sh" "$session" </dev/null
+    "$here/badges.sh" "$session" </dev/null || true
   fi
 done

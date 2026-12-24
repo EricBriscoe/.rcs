@@ -62,12 +62,13 @@ class TabTidyInstallTests(unittest.TestCase):
         self.assertTrue(data["KeepAlive"])
         self.assertIn("bootstrap", self.log.read_text())
 
-        # Unchanged plist and a loaded job: nothing is reloaded.
+        # Unchanged plist and a loaded job: only restarted, to load the current script.
         self.log.write_text("")
         self.env["PRINT_EXIT"] = "0"
         result = self.run_install()
         self.assertIn("already installed", result.stdout)
         self.assertNotIn("bootstrap", self.log.read_text())
+        self.assertIn("kickstart -k", self.log.read_text())
 
     def test_uninstall_removes_agent(self):
         self.stub("rex", "exit 0")
@@ -262,6 +263,14 @@ esac""",
                       "  repo: checkout\n  branch: feature\n", prompt)
         self.assertIn("    | hello\n    | last line\n", prompt)
         # The session with no tabs left is removed.
+        self.assertEqual((self.root / "calls").read_text().splitlines(), ["kill s2"])
+
+    def test_session_closing_during_the_pass_does_not_stop_it(self):
+        (self.root / "sessions.json").write_text(json.dumps(
+            {"sessions": [{"session_id": "gone"}, {"session_id": "s1"}, {"session_id": "s2"}]}))
+        result = self.tidy()
+        self.assertEqual((result.returncode, result.stdout), (0, "done\n"), result.stderr)
+        self.assertIn("## Session work\n", (self.root / "prompt").read_text())
         self.assertEqual((self.root / "calls").read_text().splitlines(), ["kill s2"])
 
     def test_dry_run_cannot_change_anything(self):

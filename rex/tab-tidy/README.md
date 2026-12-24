@@ -51,11 +51,13 @@ close and change jobs faster than anyone reorganizes them.
 - **Your names win.** A tab you rename yourself is pinned (in
   `~/.local/state/rcs/tab-tidy/pins.json`). It's skipped until its folder
   changes or a different program starts in it. Pinned tabs are still sorted.
+  If a pass renames one anyway, `tab-tidy.lua` puts your name back.
 
 ## Use
 
 ```sh
-./install.sh                     # install or refresh the LaunchAgent (setup.sh does this)
+./install.sh                     # install or restart the LaunchAgent (setup.sh does this);
+                                 # run it after pulling, to load the new tab-tidy.lua
 ./install.sh --uninstall         # stop and remove it
 ./tidy.sh --dry-run              # show what a pass would change
 ./badges.sh "$REX_BLOCK"         # refresh this session's PR emoji now

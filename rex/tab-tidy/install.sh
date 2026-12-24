@@ -79,7 +79,9 @@ new_plist="$(render_plist)"
 
 if [[ -f "$plist" ]] && [[ "$(cat "$plist")" == "$new_plist" ]] \
   && launchctl print "$domain/$label" >/dev/null 2>&1; then
-  echo "tab-tidy: $label already installed and running"
+  # The agent loads tab-tidy.lua only when it starts.
+  launchctl kickstart -k "$domain/$label"
+  echo "tab-tidy: $label already installed; restarted it"
   exit 0
 fi
 

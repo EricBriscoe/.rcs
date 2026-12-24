@@ -114,8 +114,9 @@ local function split_label(label)
   return badges, name
 end
 
--- Start every tab's label with the state its programs report. The renames are
--- recorded in s.labels so they aren't taken for the person's.
+-- Start every tab's label with the state its programs report, and put back a
+-- pinned tab's name if a pass changed it. The renames are recorded in s.labels
+-- so they aren't taken for the person's.
 local function restate()
   s.restating = nil
   for _, sid in ipairs(session_ids()) do
@@ -133,6 +134,8 @@ local function restate()
         end
       end
       local badges, name = split_label(w.label)
+      local pin = pins[w.window_id]
+      if pin then name = select(2, split_label(pin.label)) end
       local state = ""
       for i = #STATES, 1, -1 do
         if has[STATES[i]] then state = STATE_EMOJI[STATES[i]] end
@@ -170,6 +173,7 @@ local function pass()
   s.labels = window_labels()
   s.pass_end = os.time()
   s.running = false
+  if not (r and r.ok) then s.dirty = true end  -- the timer tries again
   if not r then
     log("error", tostring(err))
   elseif not r.ok then

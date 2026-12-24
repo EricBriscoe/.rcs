@@ -110,6 +110,14 @@ timers = {}
 -- A rename outside a pass pins the tab; the next folder change releases it.
 emit("window_label_changed", { window_id = "w1", label = "mine" })
 check(pinned(), true, "pinned by the person's rename")
+timers = {}
+now = now + 600
+during_pass = function() windows.s1[1].label = "✅ x" end
+handlers.session_created(nil, { session = { session_id = "s1" } })
+check(settle(), 1, "pass with a pinned tab")
+check(windows.s1[1].label, "✅ mine", "pinned label after a pass renamed it")
+during_pass = nil
+now = now + 60
 emit("terminal.process_changed", { foreground = { argv0 = "-zsh", cwd = "/b" } }, "b1")
 check(pinned(), true, "still pinned in the same folder")
 emit("terminal.process_changed", shell, "b1")
