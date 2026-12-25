@@ -29,7 +29,7 @@ pr_line() {
   ' 2>/dev/null </dev/null
 }
 
-process="$(rex block call -b "$1" process </dev/null 2>/dev/null)" || exit 0
+process="$(rex block call -b "$1" process -s "$1" </dev/null 2>/dev/null)" || exit 0
 dir="$(jq -r '.foreground.cwd // .ancestors[0].cwd // empty' <<<"$process")"
 if [[ -n "$dir" ]] && cd "$dir" 2>/dev/null; then
   case "$(git branch --show-current 2>/dev/null)" in

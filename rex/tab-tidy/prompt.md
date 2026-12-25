@@ -24,6 +24,21 @@ certification effort, one feature, or the tooling the person is building.
   when it clearly belongs elsewhere.
 - Moving every tab out of a session removes that session.
 
+## Follow the ledger
+
+The snapshot comes with a ledger when the person runs an orchestrator: an agent
+they talk to about all their work. It lists each outcome they want (`###`) and
+the panes working on it. The person hears about their work in the ledger's
+words, so the tabs should use the same ones.
+
+- The pane after `Orchestrator:` runs that agent. Label both its tab and its
+  session `orchestrator`, and keep it the only tab there.
+- Tabs whose panes are listed under one outcome belong in the same session.
+- Name the task of an outcome's first tab after the outcome, shortened, even
+  when the screen shows a smaller step of it.
+- Ignore panes the snapshot doesn't have. Tabs the ledger doesn't list follow
+  the other rules.
+
 ## Name each session
 
 - Lowercase, one to three words, at most 20 characters, such as `nscc cert`

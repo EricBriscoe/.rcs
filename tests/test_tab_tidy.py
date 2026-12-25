@@ -217,6 +217,8 @@ class TabTidyPassTests(unittest.TestCase):
             "s2.json": {"session_id": "s2", "label": "old", "windows": []},
             "process.json": {"foreground": {"cwd": str(checkout), "argv0": "claude"}},
             "title.json": {"title": "topic"},
+            "program_status.json": {"records": [
+                {"state": "done", "msg": "ship it?"}, {"id": "t", "state": "working", "msg": "a task"}]},
         }
         for name, content in files.items():
             (self.root / name).write_text(json.dumps(content))
@@ -260,8 +262,9 @@ esac""",
         self.assertIn("## Pinned\n- w1\n- w9\n", prompt)
         self.assertIn("## Session work\nsession_id: s1\n\n### Tab 1\nwindow_id: w1\nlabel: ci: speedup\n"
                       "- pane b1\n  cwd: ~/checkout\n  program: claude\n  title: topic\n"
-                      "  repo: checkout\n  branch: feature\n", prompt)
+                      "  status: done, ship it?\n  repo: checkout\n  branch: feature\n", prompt)
         self.assertIn("    | hello\n    | last line\n", prompt)
+        self.assertIn("## Ledger\nnone\n", prompt)
         # The session with no tabs left is removed.
         self.assertEqual((self.root / "calls").read_text().splitlines(), ["kill s2"])
 
@@ -272,6 +275,16 @@ esac""",
         self.assertEqual((result.returncode, result.stdout), (0, "done\n"), result.stderr)
         self.assertIn("## Session work\n", (self.root / "prompt").read_text())
         self.assertEqual((self.root / "calls").read_text().splitlines(), ["kill s2"])
+
+    def test_pass_gets_the_outcomes_and_panes_of_the_orchestrators_ledger(self):
+        ledger = self.root / ".local/state/rcs/orchestrator/ledger.md"
+        ledger.parent.mkdir(parents=True)
+        ledger.write_text("Orchestrator: b9\n\n## Needs you\n1. Ship it?\n\n## Outcomes\n### Faster CI\n"
+                          "- Goal: under 5 minutes\n- Tabs: b1\n- Now: profiling\n")
+        result = self.tidy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("## Ledger\nOrchestrator: b9\n### Faster CI\n- Goal: under 5 minutes\n- Tabs: b1\n\n",
+                      (self.root / "prompt").read_text())
 
     def test_dry_run_cannot_change_anything(self):
         result = self.tidy("--dry-run")

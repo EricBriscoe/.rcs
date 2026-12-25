@@ -16,7 +16,7 @@ close and change jobs faster than anyone reorganizes them.
   anything changed since the last one. Passes are at least 3 minutes apart.
 - **A pass** (`tidy.sh`) covers every session at once. It takes a text
   snapshot with `snapshot.sh`: each session's name, each tab's label, and
-  each pane's folder, program, title and last screen lines. It then runs
+  each pane's folder, program, title, agent status and last screen lines. It then runs
   headless Claude Code on Haiku with `prompt.md`. Haiku applies its own
   changes, but the only commands it can run are `rex ls`,
   `rex window ls|rename|move`, `rex session rename`, `rex block capture` and
@@ -29,6 +29,13 @@ close and change jobs faster than anyone reorganizes them.
   each session after its work. It keeps a tab where it is while it fits, and
   keeps a session name you chose while it still describes the tabs. `tidy.sh`
   removes a session once all its tabs have moved away.
+- **Orchestrator.** The [rex-orchestrator](../../skills/rex-orchestrator/SKILL.md)
+  skill keeps a ledger of what you want done and which panes work on it
+  (`~/.local/state/rcs/orchestrator/ledger.md`). `ledger.sh` adds its outcomes
+  to the prompt, so a session's tabs follow one goal, tabs carry the
+  words the orchestrator uses with you, and its own tab gets a session. The
+  daemon checks the ledger every 30s, and a changed outcome or pane starts a
+  pass the same way a new title does.
 - **Categories.** Within a session, the label's category tells the tabs
   apart: a ticket, record type or kind of work.
 - **PR status.** Each pane contributes the pull request of its checked-out

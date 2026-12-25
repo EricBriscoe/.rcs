@@ -14,12 +14,14 @@ local DIR = rex.args.dir or error("pass dir=/path/to/rex/tab-tidy", 0)
 local TERMINAL = "com.superlogical.terminal"
 local TIDY = DIR .. "/tidy.sh"
 local BADGES = DIR .. "/badges.sh"
+local LEDGER = DIR .. "/ledger.sh"
 
 -- Timings in seconds; each can be overridden with a script argument (quiet=5).
 local QUIET = tonumber(rex.args.quiet) or 45      -- quiet after a change before a pass
 local MIN_GAP = tonumber(rex.args.min_gap) or 180 -- fewest seconds between passes
 local TICK = tonumber(rex.args.tick) or 600       -- timer: run a pass if anything changed
 local PR_TICK = tonumber(rex.args.pr_tick) or 300 -- timer: refresh PR status emoji
+local LEDGER_TICK = 30  -- timer: look for changes to the orchestrator's ledger
 local ECHO_WINDOW = 3   -- events this soon after a pass are the pass's own
 local PASS_TIMEOUT = 480
 
@@ -37,7 +39,7 @@ local state_dir = (os.getenv("XDG_STATE_HOME") or (os.getenv("HOME") .. "/.local
 local pins_file = state_dir .. "/pins.json"
 
 -- A pass covers every session, so there is one state for the whole server.
-local s = { dirty = true, last_pass = 0, pass_end = 0, labels = {} }
+local s = { dirty = true, last_pass = 0, pass_end = 0, labels = {}, ledger = "" }
 local pins = {}      -- window_id -> { label = ..., program = ... }
 local seen = {}      -- block_id -> { cwd = its shell's folder, title = ... }
 
@@ -191,6 +193,7 @@ local function schedule()
   s.dirty = true
   if s.pending then s.pending:cancel() end
   s.pending = rex.after(QUIET, pass)
+  return true
 end
 
 local function window_of(block_id)
@@ -304,6 +307,13 @@ end)
 
 rex.every(TICK, function()
   if s.dirty and not s.pending and not s.running then pass() end
+end)
+
+-- The orchestrator records which tabs serve which outcome in its ledger, so a
+-- change there means tabs may need moving or naming.
+rex.every(LEDGER_TICK, function()
+  local r = rex.exec({ LEDGER })
+  if r and r.ok and r.stdout ~= s.ledger and schedule() then s.ledger = r.stdout end
 end)
 
 load_pins()

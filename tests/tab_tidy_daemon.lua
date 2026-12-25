@@ -3,6 +3,7 @@
 --   rex do tab_tidy_daemon.lua script=/path/to/tab-tidy.lua
 
 local handlers, timers, passes = {}, {}, 0
+local every, ledger = {}, ""  -- repeating timers by interval; what ledger.sh prints
 local windows = { s1 = { { window_id = "w1", label = "Window 1", layers = { { blocks = {
   { block_id = "b1", flavor = "com.superlogical.terminal.shell" } } } } } } }
 local status = {}  -- the states the tab's one terminal reports
@@ -14,7 +15,7 @@ local fake = {
   json = rex.json,
   log = function() end,
   on = function(name, fn) handlers[name] = fn end,
-  every = function() end,
+  every = function(seconds, fn) every[seconds] = fn end,
   after = function(_, fn)
     local t = { fn = fn }
     function t:cancel() self.fn = nil end
@@ -26,7 +27,7 @@ local fake = {
       passes = passes + 1
       if during_pass then during_pass() end
     end
-    return { ok = true, stdout = "" }
+    return { ok = true, stdout = argv[1] == "/tab-tidy/ledger.sh" and ledger or "" }
   end,
   call = function() return { sessions = { { session_id = "s1" } } } end,
   block = { call = function() return { records = status } end },
@@ -105,6 +106,15 @@ check(#timers, 1, "passes scheduled by a new title")
 timers = {}
 emit("terminal.process_changed", { foreground = { argv0 = "-zsh", cwd = "/b" } }, "b1")
 check(#timers, 1, "passes scheduled by a new folder")
+timers = {}
+
+-- So does a change to the orchestrator's ledger, once.
+every[30]()
+check(#timers, 0, "passes scheduled by an unchanged ledger")
+ledger = "### Faster CI"
+every[30]()
+every[30]()
+check(#timers, 1, "passes scheduled by a changed ledger")
 timers = {}
 
 -- A rename outside a pass pins the tab; the next folder change releases it.

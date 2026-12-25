@@ -48,11 +48,15 @@ else
     "Bash(rex session rename:*)" "Bash($here/new-session.sh:*)")
 fi
 
+ledger="$("$here/ledger.sh")"
 instructions="$(cat "$here/prompt.md")"
 prompt="${instructions//NEW_SESSION/$here/new-session.sh}${mode_note}
 
 ## Pinned
 ${pinned}
+
+## Ledger
+${ledger:-none}
 
 ## Snapshot
 ${snapshot}"

@@ -46,6 +46,7 @@ Setup pins Pi to its Node executable in `~/.pi/agent/runtime-node`; project Node
 | Questions | `ask_user`: choices or text; Escape/blank/unavailable UI is not approval. Interactive/RPC only. |
 | Background commands | `monitor` start requires `notifyOn: "output"` (live events) or `"completion"` (one final result). Session-owned; bounded output, manual read/stop available. |
 | Commit + push | `/skill:schlep`: stage all non-ignored changes, commit, and push to the upstream. [Skill](skills/schlep/SKILL.md) |
+| Rex orchestrator | `/skill:rex-orchestrator` (Claude: `/rex-orchestrator`): one tab that tracks, briefs and relays for all the others. Works with [tab tidy](rex/tab-tidy/README.md). [Skill](skills/rex-orchestrator/SKILL.md) |
 | Maintenance | See [pi-maintenance](skills/pi-maintenance/SKILL.md). |
 
 `pi-chrome`: `/reload`, `/chrome onboard`, manually load its Chrome companion, `/chrome authorize` (15m), `/chrome doctor`. `/chrome revoke` locks access. Preferred when authorized/connected; broad signed-in-profile access, with page content sent to the model.

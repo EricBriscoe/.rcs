@@ -80,7 +80,7 @@ exit "${NODE_EXIT:-0}"''')
         }
         for account in ("work", "personal"):
             expected[f".codex/envs/{account}/AGENTS.md"] = "AGENTS.md"
-        for skill in ("schlep", "pi-maintenance"):
+        for skill in ("schlep", "pi-maintenance", "rex-orchestrator"):
             expected[f".pi/agent/skills/{skill}"] = f"skills/{skill}"
             expected[f".codex/skills/{skill}"] = f"skills/{skill}"
             expected[f".claude/skills/{skill}"] = f"skills/{skill}"
