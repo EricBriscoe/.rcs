@@ -7,7 +7,7 @@
 
 # Commit cadence
 
-- On a feature branch, commit each working step as you finish it (a passing test, a finished function or migration) without asking. Don't save everything for one commit at the end of the task. Never commit on `main`.
+- On a feature branch, commit each working step as you finish it (a passing test, a finished function or migration) without asking. Don't save everything for one commit at the end of the task.
 - On Mondays and Fridays, and before you end a session that leaves uncommitted work, offer to commit and push what's done so far. A draft PR is fine for unfinished work.
 - Commit dates must stay real. Never set `GIT_AUTHOR_DATE` or `GIT_COMMITTER_DATE`, pass `--date`, or hold commits back to push them on another day.
 - `~/.claude/scripts/commit-cadence.py [weeks]` reports my weekday split and Monday/Friday coverage. Run it when I ask how the cadence is going.
