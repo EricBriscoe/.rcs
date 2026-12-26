@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { Snapshot } from '../types'
-import { ownerOf, parse } from './ledger'
-import type { Entry, Question } from './ledger'
+import { ownerOf, parse, rowOf } from './ledger'
+import type { Entry, Line, Question } from './ledger'
 
 // `rows` is for a narrow terminal, where the panel sits above the prompt.
 const PANE = { id: 'asks', title: 'Asks', rows: 40 }
@@ -42,7 +42,7 @@ async function load($: EngineInterface): Promise<Snapshot> {
 
 /** Sends the words of a button the person just pressed as their own message. */
 async function send($: EngineInterface, row: string, text: string) {
-  const submitted = $.prompt.submit({ text, asUser: true, consent: `Pressed a button for: ${text}` })
+  const submitted = $.prompt.submit({ text, asUser: true, consent: 'Pressed a button in the orchestrator panel' })
   await update($, sent, rows => ({ ...rows, [row]: text }))
   const problem = await submitted.then(result => result.drop, (error: Error) => error.message)
   if (problem === undefined) return
@@ -56,6 +56,7 @@ const unsend = ($: EngineInterface, row: string) =>
 /** Puts the start of a reply in the prompt, after anything already typed there. */
 async function startReply($: EngineInterface, text: string) {
   const { text: draft } = await $.prompt.read()
+  if (draft.endsWith(text)) return
   const { isFilled } = await $.prompt.fill({ text: draft === '' ? text : `\n${text}`, mode: 'append' })
   if (!isFilled) $.ui.toast('Close the open question first, then press Reply again.')
 }
@@ -87,6 +88,12 @@ async function refresh($: EngineInterface) {
     return
   }
   const before = await read($, snapshot)
+  if (now.text !== undefined && now.text !== before.text) {
+    // A question that left the ledger and comes back later is open again.
+    const { questions, done } = parse(now.text)
+    const rows = new Set([...questions, ...done].map(rowOf))
+    await update($, sent, all => Object.fromEntries(Object.entries(all).filter(([row]) => rows.has(row))))
+  }
   if (now.text !== before.text || now.minutesOld !== before.minutesOld) {
     await update($, snapshot, () => now)
   }
@@ -127,24 +134,24 @@ export const register: Register = on => {
       <Text bold color={color}>{title} ({count})</Text>
     )
 
-    const sentNote = (row: string) => (
-      <Box columnGap={1} flexWrap="wrap">
-        <Text color="success">Sent: {sentRows[row]}</Text>
-        <Button key={`again:${row}`} dimColor onPress={() => unsend($, row)}>Answer again</Button>
-      </Box>
-    )
-
-    const question = ({ number, ask, rec, blocks }: Question, index: number) => {
-      const row = `question:${number ?? index}:${ask}`
-      const yes = /only (?:the user|you) can/i.test(ask) ? 'done' : 'yes'
+    const question = (one: Question, index: number) => {
+      const { number, ask, rec, blocks } = one
+      const row = rowOf(one)
+      // Yes takes the suggestion, so without one there is nothing to say yes to.
+      const yes = /only (?:the user|you) can/i.test(ask) ? 'done' : rec !== undefined ? 'yes' : undefined
       return (
         <Box flexDirection="column">
           <Text wrap="wrap">{number !== undefined && <Text bold>{number}. </Text>}{ask.replace('only the user can', 'only you can')}</Text>
           {rec !== undefined && <Text wrap="wrap"><Text bold>Suggested: </Text>{rec}</Text>}
-          {blocks !== undefined && <Text wrap="wrap" dimColor>Holds up: {blocks}</Text>}
-          {sentRows[row] !== undefined ? sentNote(row) : (
+          {blocks !== undefined && <Text wrap="wrap" dimColor>Blocking: {blocks}</Text>}
+          {sentRows[row] !== undefined ? (
+            <Box columnGap={1} flexWrap="wrap">
+              <Text color="success">Sent: {sentRows[row]}</Text>
+              <Button key={`again:${index}`} dimColor onPress={() => unsend($, row)}>Send another answer</Button>
+            </Box>
+          ) : (
             <Box columnGap={1}>
-              {number !== undefined && (
+              {number !== undefined && yes !== undefined && (
                 <Button key={`yes:${index}`} variant="primary" onPress={() => void send($, row, `${number} ${yes}`)}>
                   {yes === 'yes' ? 'Yes' : 'Done'}
                 </Button>
@@ -164,11 +171,15 @@ export const register: Register = on => {
       )
     }
 
-    const entry = (kind: 'done' | 'running') => ({ name, lines }: Entry, index: number) => {
-      const row = `${kind}:${name}`
+    const entry = (kind: 'done' | 'running') => (one: Entry, index: number) => {
+      const { name, lines } = one
+      const row = kind === 'done' ? rowOf(one) : `running:${name}`
       const isOpen = openRows[row] ?? false
       const find = (label: string) => lines.findLast(line => line.label === label)?.text
       const summary = find('Result') ?? find('Now') ?? lines.at(-1)?.text ?? ''
+      const hasNoTab = /^none\b/i.test(find('Tabs') ?? '')
+      const isShown = (line: Line) => line.label !== 'Tabs' || !/^(?:block:\S+\s*)+$/.test(line.text)
+      const rank = ({ label }: Line) => ['Goal', 'Result', 'Now'].indexOf(label ?? '') + 1 || 9
       const waits = questions.filter(one => one.blocks?.toLowerCase().includes(name.toLowerCase()))
       return (
         <Box flexDirection="column">
@@ -177,19 +188,19 @@ export const register: Register = on => {
             plain
             onPress={() => update($, opened, rows => ({ ...rows, [row]: !isOpen }))}
           >
-            {isOpen ? '▾' : '▸'} <Text bold>{name}</Text>
+            {isOpen ? '▾' : '▸'} <Text bold>{name}</Text>{hasNoTab && <Text dimColor> · no tab open</Text>}
           </Button>
           <Box flexDirection="column" paddingLeft={2}>
             {waits.length > 0 && (
               <Text color="warning">Waits on you: {waits.map(one => one.number ?? 'see above').join(', ')}</Text>
             )}
             {!isOpen && <Text wrap="wrap">{clip(summary, (width - 6) * 2) ?? summary}</Text>}
-            {isOpen && lines.map(line => (
+            {isOpen && lines.filter(isShown).sort((a, b) => rank(a) - rank(b)).map(line => (
               <Text wrap="wrap">
                 {line.label !== undefined && <Text bold>{line.label}: </Text>}{line.text}
               </Text>
             ))}
-            {kind === 'done' && (sentRows[row] !== undefined ? sentNote(row) : (
+            {kind === 'done' && (sentRows[row] !== undefined ? <Text color="success">Sent: {sentRows[row]}</Text> : (
               <Button key={`check:${index}`} onPress={() => void send($, row, `Reviewed: ${name}`)}>Check off</Button>
             ))}
           </Box>
@@ -233,6 +244,11 @@ export const register: Register = on => {
             )
           })}
         </Box>
+        {e.props.placement === 'dock' && (
+          <Text dimColor wrap="wrap">
+            {e.props.isFocused ? 'tab moves · enter presses · esc back to the chat' : 'ctrl+x tab for keys · /asks reopens this'}
+          </Text>
+        )}
       </Box>
     )
   })

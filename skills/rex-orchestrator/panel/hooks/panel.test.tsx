@@ -75,6 +75,7 @@ test('keeps odd entries and never throws', async () => {
   expect(odd.questions[2]?.ask).toBe('Box? 3 machines are stuck')
   expect(odd.done).toEqual([{ name: 'Cards', lines: [{ text: 'live' }] }, { name: 'Just words', lines: [] }])
   expect(odd.running).toEqual([{ name: 'No name', lines: [{ text: 'loose' }] }])
+  expect(parse('## Needs you\n1. A? Rec: yes. Rec: soon').questions[0]?.rec).toBe('yes. soon')
   expect(parse('## Needs you\n- none\n').questions).toEqual([])
   expect(parse('')).toEqual({ questions: [], running: [], done: [], rest: [] })
 })
@@ -130,7 +131,8 @@ test('stays out of every other tab', async ($, on) => {
 })
 
 test('answers go out only on a press', async ($, on) => {
-  const { seen, clock } = engine(on, 'block:me', { text: LEDGER })
+  const file = { text: LEDGER }
+  const { seen, clock } = engine(on, 'block:me', file)
   await $.session.start(START)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount(pane(surface))
@@ -145,16 +147,30 @@ test('answers go out only on a press', async ($, on) => {
     await ui.press({ key: 'reply:2' })
     expect(seen.filled).toEqual(['About "Which color should the button be?": '])
 
-    for (const row of ['question:57:Seedbox: delete the six?', 'question:58:App Store, only the user can: click Submit.', 'done:Playing cards']) {
-      await ui.press({ key: `again:${row}` })
-    }
+    await ui.press({ key: 'again:1' })
     await ui.press({ key: 'yes:1' })
     expect(seen.submitted.at(-1)).toBe('58 done')
-    await ui.press({ key: 'again:question:58:App Store, only the user can: click Submit.' })
+
+    file.text = LEDGER.replace(/^5[78]\..*\n/gm, '').replace('### Playing cards', '### Other')
+    await clock.advance(3000)
+    file.text = LEDGER
+    await clock.advance(3000)
+    expect(await ui.find({ key: 'yes:0' })).toBeDefined()
+    expect(await ui.find({ key: 'check:0' })).toBeDefined()
     seen.submitted.length = 0
     seen.filled.length = 0
     await ui.unmount()
   }
+})
+
+test('offers Yes only where there is a suggestion', async ($, on) => {
+  engine(on, 'block:me', { text: 'Orchestrator: block:me\n## Needs you\n1. Red or blue?\n2. Red? Rec: yes' })
+  await $.session.start(START)
+  const ui = await $.ui.mount(pane('terminal'))
+  expect(await ui.find({ key: 'yes:0' })).toBeUndefined()
+  expect(await ui.find({ key: 'later:0' })).toBeDefined()
+  expect(await ui.find({ key: 'yes:1' })).toBeDefined()
+  await ui.unmount()
 })
 
 test('a long line opens on demand', async ($, on) => {

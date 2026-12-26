@@ -40,7 +40,8 @@ function questionOf(item: string): Question {
   const [ask = '', ...labelled] = body.split(/\s*\b(Rec(?:ommend(?:ed|ation))?|Blocks):\s*/)
   const question: Question = { number, ask }
   for (let i = 0; i < labelled.length; i += 2) {
-    question[labelled[i] === 'Blocks' ? 'blocks' : 'rec'] = labelled[i + 1]
+    const key = labelled[i] === 'Blocks' ? 'blocks' : 'rec'
+    question[key] = [question[key], labelled[i + 1]].filter(Boolean).join(' ')
   }
   return question
 }
@@ -75,6 +76,10 @@ function entriesOf(lines: string[]): Entry[] {
   close(entry)
   return entries
 }
+
+/** Names a question or finished entry, to remember what was sent from it. */
+export const rowOf = (one: Question | Entry) =>
+  'ask' in one ? `question:${one.number ?? ''}:${one.ask}` : `done:${one.name}`
 
 export function parse(text: string): Ledger {
   const ledger: Ledger = { questions: [], running: [], done: [], rest: [] }
