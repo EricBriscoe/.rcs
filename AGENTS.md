@@ -12,3 +12,7 @@
 - Reuse existing code and established patterns before adding helpers, abstractions, or dependencies.
 - Avoid speculative features, generic frameworks, and fallback paths for situations the task does not require.
 - Keep changes focused; do not redesign adjacent behavior or leave backup files and temporary scaffolding behind.
+
+# Deleting files
+
+- Delete files by full literal path, never with `*` or a variable in the path. Otherwise the command can wait for an approval that nobody sees.
