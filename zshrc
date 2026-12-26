@@ -72,8 +72,6 @@ eval "$(fnm completions --shell zsh)"
 
 export PATH="$HOME/.local/bin:$PATH"
 export PATH="$HOME/.cargo/bin:$PATH"
-# Pi has its own instructions and skills, not other coding harnesses' defaults.
-export PATH="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/bin:$PATH"
 
 test -e "${HOME}/.iterm2_shell_integration.zsh" && source "${HOME}/.iterm2_shell_integration.zsh"
 
@@ -119,59 +117,6 @@ claude() {
   fi
   command claude --worktree "$@"
 }
-
-# Codex multi-account: account homes keep credentials and runtime state
-# separate while stable harness configuration links back to ~/.codex.
-_codex_account() {
-  emulate -L zsh
-  umask 077
-
-  local account=$1
-  shift
-  case $account in
-    work|personal) ;;
-    *) print -u2 "codex account must be work or personal"; return 2 ;;
-  esac
-
-  local shared_home="$HOME/.codex"
-  local account_home="$shared_home/envs/$account"
-  local account_path shared_path name
-  local -a shared_names=(
-    AGENTS.md
-    config.toml
-    deep.config.toml
-    fast.config.toml
-    hooks.json
-    automations
-    memories
-    plugins
-    policy
-    rules
-    skills
-    vendor_imports
-  )
-
-  mkdir -p "$account_home" || return
-  for name in $shared_names; do
-    shared_path="$shared_home/$name"
-    account_path="$account_home/$name"
-    [[ -e "$shared_path" || -L "$shared_path" ]] || continue
-    if [[ -e "$account_path" || -L "$account_path" ]]; then
-      if [[ "${account_path:A}" != "${shared_path:A}" ]]; then
-        print -u2 "refusing to replace non-shared Codex path: $account_path"
-        return 1
-      fi
-      continue
-    fi
-    ln -s "$shared_path" "$account_path" || return
-  done
-
-  CODEX_HOME="$account_home" command codex \
-    -c "notify=[\"$shared_home/computer-use/Codex Computer Use.app/Contents/SharedSupport/SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient\",\"turn-ended\"]" \
-    "$@"
-}
-codex-work()     { _codex_account work "$@"; }
-codex-personal() { _codex_account personal "$@"; }
 
 # Installed by setup.sh, never during shell startup.
 if (( $+commands[starship] )); then

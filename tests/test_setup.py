@@ -23,17 +23,16 @@ class FullSetupTests(unittest.TestCase):
         self.bin.mkdir(parents=True)
         self.log = root / "commands.log"
         self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.bin}:/usr/bin:/bin",
-                        PI_CODING_AGENT_DIR=str(self.home / ".pi/agent"), PI_AUTO_UPDATE="0",
                         XDG_CONFIG_HOME=str(self.home / ".config"), XDG_DATA_HOME=str(self.home / ".local/share"),
-                        TEST_LOG=str(self.log), REAL_NODE=shutil.which("node") or "node")
-        for key in ("BASH_ENV", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "NVIM_APPNAME"):
+                        TEST_LOG=str(self.log))
+        for key in ("BASH_ENV", "CLAUDE_CONFIG_DIR", "NVIM_APPNAME"):
             self.env.pop(key, None)
-        for name in ("setup.sh", "setup-pi.sh", "setup-common.sh", "AGENTS.md"):
+        for name in ("setup.sh", "setup-common.sh", "AGENTS.md"):
             shutil.copy2(REPO / name, self.repo / name)
         # Keep the Apple Silicon contract, but route its fixed Homebrew paths to a sandbox.
         script = self.repo / "setup.sh"
         script.write_text(script.read_text().replace("/opt/homebrew", str(self.bin.parent)))
-        for name in ("pi", "skills", "nvim", "zshrc", "tmux.conf"):
+        for name in ("skills", "nvim", "zshrc", "tmux.conf"):
             (self.repo / name).symlink_to(REPO / name)
         self.stub("uname", 'echo "${TEST_OS:-Darwin}"')
         self.stub("brew", f'''case "$1" in
@@ -41,13 +40,8 @@ class FullSetupTests(unittest.TestCase):
   --prefix) if [ "${{2:-}}" = fzf ]; then echo "{self.bin.parent}/fzf"; else echo "{self.bin.parent}"; fi ;;
   *) printf 'brew %s\\n' "$*" >> "$TEST_LOG"; exit "${{BREW_EXIT:-0}}" ;;
 esac''')
-        self.stub("node", '''if [ "$1" = -p ] || [ "${1##*/}" = settings.mjs ]; then exec "$REAL_NODE" "$@"; fi
-printf 'node %s\\n' "$*" >> "$TEST_LOG"
-exit "${NODE_EXIT:-0}"''')
-        self.stub("npm", 'printf "npm %s\\n" "$*" >> "$TEST_LOG"; exit "${NPM_EXIT:-0}"')
         self.stub("nvim", 'printf "nvim %s app=%s\\n" "$*" "$NVIM_APPNAME" >> "$TEST_LOG"; exit "${NVIM_EXIT:-0}"')
-        for name in ("rg", "fd", "qmd", "playwright-cli", "pip3"):
-            self.stub(name, f'printf "{name} %s\\n" "$*" >> "$TEST_LOG"')
+        self.stub("pip3", 'printf "pip3 %s\\n" "$*" >> "$TEST_LOG"')
         fzf = self.bin.parent / "fzf/install"
         fzf.parent.mkdir()
         fzf.write_text('#!/bin/sh\nprintf "fzf\\n" >> "$TEST_LOG"\n')
@@ -68,24 +62,15 @@ exit "${NODE_EXIT:-0}"''')
         return result
 
     def test_full_setup_and_rerun(self):
-        self.stub("codex", "exit 0")
         self.stub("claude", "exit 0")
         self.assert_success()
-        self.assertTrue((self.home / ".pi/agent/settings.json").is_file())
-        self.assertFalse((self.home / ".pi/agent/settings.json").is_symlink())
         expected = {
             ".zshrc": "zshrc", ".tmux.conf": "tmux.conf", ".config/nvim": "nvim",
-            ".pi/agent/AGENTS.md": "AGENTS.md",
-            ".codex/AGENTS.md": "AGENTS.md", ".claude/CLAUDE.md": "AGENTS.md",
+            ".claude/CLAUDE.md": "AGENTS.md",
         }
-        for account in ("work", "personal"):
-            expected[f".codex/envs/{account}/AGENTS.md"] = "AGENTS.md"
-        for skill in ("schlep", "pi-maintenance", "rex-orchestrator"):
-            expected[f".pi/agent/skills/{skill}"] = f"skills/{skill}"
-            expected[f".codex/skills/{skill}"] = f"skills/{skill}"
+        for skill in ("schlep", "rex-orchestrator"):
             expected[f".claude/skills/{skill}"] = f"skills/{skill}"
         expected[".claude/skills/orchestrator-panel"] = "skills/rex-orchestrator/panel"
-        self.assertFalse((self.home / ".codex/envs/work/skills").exists())
         inodes = {}
         for name, source in expected.items():
             path = self.home / name
@@ -103,15 +88,13 @@ exit "${NODE_EXIT:-0}"''')
         log = self.log.read_text()
         self.assertIn("starship", log)
         self.assertIn("neovim", log)
-        self.assertIn("@earendil-works/pi-coding-agent@", log)
-        self.assertIn("npm:pi-subagents", log)
         self.assertEqual(log.count("nvim --headless -u NONE -i NONE -n -l"), 2)
         self.assertIn("app=nvim", log)
         self.assertIn('eval "$(starship init zsh)"', (REPO / "zshrc").read_text())
 
     def test_correct_relative_links_are_preserved(self):
-        self.stub("codex", "exit 0")
-        link = self.home / ".codex/AGENTS.md"
+        self.stub("claude", "exit 0")
+        link = self.home / ".claude/CLAUDE.md"
         link.parent.mkdir()
         link.symlink_to(os.path.relpath(self.repo / "AGENTS.md", link.parent))
         inode = link.lstat().st_ino
@@ -120,16 +103,13 @@ exit "${NODE_EXIT:-0}"''')
         self.assertEqual(link.lstat().st_ino, inode)
         self.assertEqual(list(self.home.rglob("*-backup.*")), [])
 
-    def test_absent_harnesses_are_not_configured(self):
+    def test_absent_claude_is_not_configured(self):
         self.assert_success()
-        self.assertFalse((self.home / ".codex").exists())
         self.assertFalse((self.home / ".claude").exists())
 
     def test_custom_homes_native_claude_and_existing_state(self):
-        self.env["CODEX_HOME"] = str(self.home / "custom codex")
         self.env["CLAUDE_CONFIG_DIR"] = str(self.home / "custom claude")
         self.env["XDG_CONFIG_HOME"] = str(self.home / "custom config")
-        self.stub("codex", "exit 0")
         native = self.home / ".local/bin/claude"
         native.parent.mkdir(parents=True)
         native.write_text("#!/bin/sh\nexit 0\n")
@@ -140,35 +120,33 @@ exit "${NODE_EXIT:-0}"''')
         original = self.home / "old-zshrc"
         original.write_text("old shell config\n")
         (self.home / ".zshrc").symlink_to("old-zshrc")
-        for key, filename in (("CODEX_HOME", "AGENTS.md"), ("CLAUDE_CONFIG_DIR", "CLAUDE.md")):
-            home = Path(self.env[key])
-            home.mkdir()
-            (home / filename).write_text("previous instructions\n")
-            (home / "auth.json").write_text("credential fixture\n")
+        claude_home = Path(self.env["CLAUDE_CONFIG_DIR"])
+        claude_home.mkdir()
+        (claude_home / "CLAUDE.md").write_text("previous instructions\n")
+        (claude_home / "auth.json").write_text("credential fixture\n")
         self.assert_success()
         self.assert_success()
         backups = self.home / ".local/state/rcs/backups"
-        self.assertEqual(len(list(backups.glob("*-backup.*"))), 4)
+        self.assertEqual(len(list(backups.glob("*-backup.*"))), 3)
         self.assertEqual(next(backups.glob("zshrc-backup.*/.zshrc")).resolve(), original)
         self.assertEqual(next(backups.glob("nvim-backup.*/nvim/init.lua")).read_text(), "local previous = true\n")
-        for key, filename in (("CODEX_HOME", "AGENTS.md"), ("CLAUDE_CONFIG_DIR", "CLAUDE.md")):
-            self.assertEqual((Path(self.env[key]) / filename).resolve(), self.repo / "AGENTS.md")
-            self.assertEqual((Path(self.env[key]) / "auth.json").read_text(), "credential fixture\n")
+        self.assertEqual((claude_home / "CLAUDE.md").resolve(), self.repo / "AGENTS.md")
+        self.assertEqual((claude_home / "auth.json").read_text(), "credential fixture\n")
         self.assertEqual(config.resolve(), REPO / "nvim")
         self.assertFalse((self.home / ".config/nvim").exists())
 
     def test_broken_symlink_is_backed_up(self):
-        self.stub("codex", "exit 0")
-        target = self.home / ".codex/AGENTS.md"
+        self.stub("claude", "exit 0")
+        target = self.home / ".claude/CLAUDE.md"
         target.parent.mkdir()
         target.symlink_to("missing.md")
         self.assert_success()
-        backup = next((self.home / ".local/state/rcs/backups").glob("codex-instructions-backup.*")) / "AGENTS.md"
+        backup = next((self.home / ".local/state/rcs/backups").glob("claude-instructions-backup.*")) / "CLAUDE.md"
         self.assertTrue(backup.is_symlink())
-        self.assertEqual(backup.resolve(), self.home / ".codex/missing.md")
+        self.assertEqual(backup.resolve(), self.home / ".claude/missing.md")
 
     def test_install_failures_stop_setup(self):
-        for variable, status in (("BREW_EXIT", 31), ("NPM_EXIT", 32), ("NVIM_EXIT", 33)):
+        for variable, status in (("BREW_EXIT", 31), ("NVIM_EXIT", 33)):
             with self.subTest(variable=variable):
                 self.env[variable] = str(status)
                 result = self.run_setup()

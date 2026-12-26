@@ -5,15 +5,5 @@ node_modules/
 # Machine-local nvim overrides (work paths, DB connections). Created per-machine.
 nvim/lua/local.lua
 
-# Pi credentials and runtime state belong in ~/.pi/agent, outside this repo.
-pi/auth.json
-pi/sessions/
-pi/trust.json
-pi/models-store.json
-pi/settings-backup.*/
-
 # Machine-local LazyVim plugin spec.
 nvim/lua/plugins/local.lua
-
-# Pi workspace runtime state (subagent schedules, runs). Never commit.
-.pi/
