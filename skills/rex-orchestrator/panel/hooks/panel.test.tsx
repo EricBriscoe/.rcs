@@ -222,7 +222,7 @@ test('ages and changes count from the last check-in, across restarts', async ($,
   expect(await ui.find({ type: 'Text', text: /^2 changed since you were last here, 3 h ago$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /· changed, 1 h ago/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /· no news for over 3 h/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^New · waiting 1 h$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^New · Waiting 1 h$/ })).toBeDefined()
 
   // Using the panel counts, and the marks stay for the visit.
   await ui.press({ key: 'running:0' })

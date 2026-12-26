@@ -181,10 +181,12 @@ export const register: Register = on => {
     /** How long ago, or "over" that for what was there before watching began. */
     const since = (time: number) => `${time === seen?.begun ? 'over ' : ''}${ago(now - time)}`
 
+    const isKnown = (time: number) => time !== seen?.begun || now - time >= AWAY_MS
+
     const age = (key: string) => {
       const row = seen?.rows[key]
       const news = newsOf(row, visit)
-      if (row === undefined) return undefined
+      if (row === undefined || !isKnown(row.changed)) return undefined
       if (news !== undefined) return <Text color="suggestion"> · {news}, {since(row.changed)} ago</Text>
       if (key.startsWith('done ')) return <Text dimColor> · {since(row.changed)} ago</Text>
       return now - row.changed >= AWAY_MS && <Text dimColor> · no news for {since(row.changed)}</Text>
@@ -199,10 +201,9 @@ export const register: Register = on => {
       const row = rowOf('question', one)
       const asked = seen?.rows[row]
       const news = newsOf(asked, visit)
-      const isKnown = asked !== undefined && (asked.since !== seen?.begun || now - asked.since >= AWAY_MS)
       const notes = [
-        ...(isKnown ? [`waiting ${since(asked.since)}`] : []),
-        ...(blocks !== undefined ? [`blocking ${blocks}`] : []),
+        ...(asked !== undefined && isKnown(asked.since) ? [`Waiting ${since(asked.since)}`] : []),
+        ...(blocks !== undefined ? [`Blocking: ${blocks}`] : []),
       ]
       // Yes takes the suggestion, so without one there is nothing to say yes to.
       const yes = /only (?:the user|you) can/i.test(ask) ? 'done' : rec !== undefined ? 'yes' : undefined
@@ -281,7 +282,7 @@ export const register: Register = on => {
     }
 
     return (
-      <Box flexDirection="column" rowGap={1}>
+      <Box flexDirection="column" rowGap={e.props.placement === 'dock' ? 1 : 0}>
         <Text wrap="wrap">
           {String(questions.length)} need you · {String(done.length)} to review · {String(running.length)} running{' '}
           <Text dimColor>· updated {ago(now - writtenAt)} ago</Text>
