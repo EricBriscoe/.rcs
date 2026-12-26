@@ -77,9 +77,22 @@ function entriesOf(lines: string[]): Entry[] {
   return entries
 }
 
-/** Names a question or finished entry, to remember what was sent from it. */
-export const rowOf = (one: Question | Entry) =>
-  'ask' in one ? `question:${one.number ?? ''}:${one.ask}` : `done:${one.name}`
+export type Kind = 'question' | 'done' | 'running'
+
+/** Names a row, to remember what was sent from it and when it changed. */
+export const rowOf = (kind: Kind, one: Question | Entry) =>
+  `${kind} ${'ask' in one ? one.number ?? one.ask : one.name}`
+
+/** What each row says, by its name. Moving a task to another tab is no news. */
+export function textsOf({ questions, done, running }: Ledger): Record<string, string> {
+  const entries = (kind: Kind, all: Entry[]) => all.map(one =>
+    [rowOf(kind, one), JSON.stringify(one.lines.filter(line => line.label !== 'Tabs'))])
+  return Object.fromEntries([
+    ...questions.map(one => [rowOf('question', one), JSON.stringify(one)]),
+    ...entries('done', done),
+    ...entries('running', running),
+  ])
+}
 
 export function parse(text: string): Ledger {
   const ledger: Ledger = { questions: [], running: [], done: [], rest: [] }

@@ -1,8 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Snapshot } from '../types'
-import { ownerOf, parse, rowOf } from './ledger'
+import type { History, Snapshot } from '../types'
+import { ago, AWAY_MS, briefing, checkIn, lastVisit, newsOf, track } from './history'
+import { ownerOf, parse, rowOf, textsOf } from './ledger'
 import type { Entry, Line, Question } from './ledger'
 
 // `rows` is for a narrow terminal, where the panel sits above the prompt.
@@ -12,17 +13,12 @@ const OLD_MINUTES = 120
 
 const snapshot = atom(
   { plugin: 'orchestrator-panel', key: 'snapshot' } as const,
-  { path: '', minutesOld: 0 },
+  { path: '', writtenAt: 0, minutesOld: 0 },
   { shape: 'snapshot-1' },
 )
+const history = atom({ plugin: 'orchestrator-panel', key: 'history' } as const, null, { shape: 'history-1' })
 const opened = atom({ plugin: 'orchestrator-panel', key: 'opened' } as const, {}, { shape: 'opened-1' })
 const sent = atom({ plugin: 'orchestrator-panel', key: 'sent' } as const, {}, { shape: 'sent-1' })
-
-const ago = (minutes: number) =>
-  minutes < 1 ? 'just now'
-  : minutes < 60 ? `${minutes} min ago`
-  : minutes < 2880 ? `${Math.floor(minutes / 60)} h ago`
-  : `${Math.floor(minutes / 1440)} days ago`
 
 /** Cut at a word, or undefined when it already fits. */
 const clip = (text: string, room: number) =>
@@ -33,11 +29,42 @@ async function load($: EngineInterface): Promise<Snapshot> {
   const path = `${state}/rcs/orchestrator/ledger.md`
   try {
     const { mtimeMs } = await $.fs.stat(path)
-    const minutesOld = Math.max(0, Math.floor((Date.now() - mtimeMs) / 60_000))
-    return { path, text: await $.fs.read(path), minutesOld }
+    const minutesOld = Math.max(0, Math.floor((await $.clock.now() - mtimeMs) / 60_000))
+    return { path, text: await $.fs.read(path), writtenAt: mtimeMs, minutesOld }
   } catch {
-    return { path, minutesOld: 0 }
+    return { path, writtenAt: 0, minutesOld: 0 }
   }
+}
+
+/** Changes the history and keeps it for the next session. */
+async function remember($: EngineInterface, change: (old: History | null) => History) {
+  await update($, history, change)
+  const { path } = await read($, snapshot)
+  await $.store.set(path, await read($, history))
+}
+
+/** Catches the history up with the ledger, and forgets answers to rows that have changed. */
+async function follow($: EngineInterface, { text, writtenAt }: Snapshot) {
+  if (text === undefined || writtenAt === followedAt) return
+  const now = await $.clock.now()
+  // One written this moment may be half there: the next poll takes it.
+  if (now - writtenAt < 1000) return
+  followedAt = writtenAt
+  const before = (await read($, history))?.rows ?? {}
+  await remember($, old => track(old ?? undefined, textsOf(parse(text)), writtenAt, now))
+  const after = (await read($, history))?.rows ?? {}
+  await update($, sent, all => Object.fromEntries(Object.entries(all).filter(([row]) =>
+    after[row] !== undefined && after[row].hash === before[row]?.hash)))
+}
+
+/** Notes that the person is here (they wrote, or used the panel), and after a gap tells the orchestrator. */
+async function notePresence($: EngineInterface) {
+  const now = await $.clock.now()
+  const old = await read($, history)
+  if (old === null || now - old.lastCheckIn < 60_000) return
+  await remember($, last => checkIn(last ?? old, now))
+  if (now - old.lastCheckIn < AWAY_MS) return
+  await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: briefing(old, now) }] } })
 }
 
 /** Sends the words of a button the person just pressed as their own message. */
@@ -63,6 +90,7 @@ async function startReply($: EngineInterface, text: string) {
 
 let block: string | undefined
 let timer: Timer | undefined
+let followedAt: number | undefined
 
 // Other Claude tabs load this too, so it starts only where the ledger names
 // this tab as the orchestrator, and ends when another tab takes over.
@@ -74,6 +102,9 @@ async function refresh($: EngineInterface) {
     if (owner !== block) return
     timer = $.clock.every(POLL_MS, () => void refresh($))
     await update($, snapshot, () => now)
+    const kept = await $.store.get(now.path) as History | undefined
+    if (kept !== undefined) await update($, history, () => kept)
+    await follow($, now)
     await $.command.register({
       name: 'asks',
       description: 'Open the panel of questions, running work and finished work',
@@ -88,15 +119,10 @@ async function refresh($: EngineInterface) {
     return
   }
   const before = await read($, snapshot)
-  if (now.text !== undefined && now.text !== before.text) {
-    // A question that left the ledger and comes back later is open again.
-    const { questions, done } = parse(now.text)
-    const rows = new Set([...questions, ...done].map(rowOf))
-    await update($, sent, all => Object.fromEntries(Object.entries(all).filter(([row]) => rows.has(row))))
-  }
   if (now.text !== before.text || now.minutesOld !== before.minutesOld) {
     await update($, snapshot, () => now)
   }
+  await follow($, now)
 }
 
 export const register: Register = on => {
@@ -115,13 +141,31 @@ export const register: Register = on => {
 
   on('command.run', { command: 'asks' }, async $ => {
     if (timer === undefined) return { text: 'Another tab is the orchestrator now.' }
+    await notePresence($)
     await $.ui.open(PANE)
     return {}
   })
 
+  on('ui.press', { component: 'Pane' }, async ($, e, next) => {
+    await notePresence($)
+    return next(e)
+  })
+
+  on('ui.scroll', { component: 'Pane' }, async ($, e, next) => {
+    if (e.origin.kind === 'person') await notePresence($)
+    return next(e)
+  })
+
+  // Watchers, schedules and other agents write here too: only the person counts.
+  on('prompt.submit', async ($, e, next) => {
+    const isPerson = e.origin.kind === 'composer' || e.origin.kind === 'bridge'
+    if (timer !== undefined && isPerson) await notePresence($)
+    return next(e)
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE.id }, async ($, e) => {
     const { Box, Button, Text } = $.ui.resolve(e)
-    const { path, text, minutesOld } = await read($, snapshot)
+    const { path, text, writtenAt, minutesOld } = await read($, snapshot)
     if (text === undefined) {
       return <Text color="error">No ledger found at {path}. Ask the orchestrator to write it again.</Text>
     }
@@ -129,6 +173,22 @@ export const register: Register = on => {
     const sentRows = await read($, sent)
     const { questions, running, done, rest } = parse(text)
     const width = e.props.bodyColumns
+    const now = await $.clock.now()
+    const seen = await read($, history)
+    const visit = seen === null ? now : lastVisit(seen, now)
+    const changes = Object.values(seen?.rows ?? {}).filter(row => newsOf(row, visit) !== undefined).length
+
+    /** How long ago, or "over" that for what was there before watching began. */
+    const since = (time: number) => `${time === seen?.begun ? 'over ' : ''}${ago(now - time)}`
+
+    const age = (key: string) => {
+      const row = seen?.rows[key]
+      const news = newsOf(row, visit)
+      if (row === undefined) return undefined
+      if (news !== undefined) return <Text color="suggestion"> · {news}, {since(row.changed)} ago</Text>
+      if (key.startsWith('done ')) return <Text dimColor> · {since(row.changed)} ago</Text>
+      return now - row.changed >= AWAY_MS && <Text dimColor> · no news for {since(row.changed)}</Text>
+    }
 
     const heading = (title: string, count: number, color: string) => (
       <Text bold color={color}>{title} ({count})</Text>
@@ -136,14 +196,26 @@ export const register: Register = on => {
 
     const question = (one: Question, index: number) => {
       const { number, ask, rec, blocks } = one
-      const row = rowOf(one)
+      const row = rowOf('question', one)
+      const asked = seen?.rows[row]
+      const news = newsOf(asked, visit)
+      const isKnown = asked !== undefined && (asked.since !== seen?.begun || now - asked.since >= AWAY_MS)
+      const notes = [
+        ...(isKnown ? [`waiting ${since(asked.since)}`] : []),
+        ...(blocks !== undefined ? [`blocking ${blocks}`] : []),
+      ]
       // Yes takes the suggestion, so without one there is nothing to say yes to.
       const yes = /only (?:the user|you) can/i.test(ask) ? 'done' : rec !== undefined ? 'yes' : undefined
       return (
         <Box flexDirection="column">
           <Text wrap="wrap">{number !== undefined && <Text bold>{number}. </Text>}{ask.replace('only the user can', 'only you can')}</Text>
           {rec !== undefined && <Text wrap="wrap"><Text bold>Suggested: </Text>{rec}</Text>}
-          {blocks !== undefined && <Text wrap="wrap" dimColor>Blocking: {blocks}</Text>}
+          {(notes.length > 0 || news !== undefined) && (
+            <Text wrap="wrap">
+              {news !== undefined && <Text color="suggestion">{news === 'new' ? 'New' : 'Changed'}{notes.length > 0 && ' · '}</Text>}
+              <Text dimColor>{notes.join(' · ')}</Text>
+            </Text>
+          )}
           {sentRows[row] !== undefined ? (
             <Box columnGap={1} flexWrap="wrap">
               <Text color="success">Sent: {sentRows[row]}</Text>
@@ -173,7 +245,7 @@ export const register: Register = on => {
 
     const entry = (kind: 'done' | 'running') => (one: Entry, index: number) => {
       const { name, lines } = one
-      const row = kind === 'done' ? rowOf(one) : `running:${name}`
+      const row = rowOf(kind, one)
       const isOpen = openRows[row] ?? false
       const find = (label: string) => lines.findLast(line => line.label === label)?.text
       const summary = find('Result') ?? find('Now') ?? lines.at(-1)?.text ?? ''
@@ -188,7 +260,7 @@ export const register: Register = on => {
             plain
             onPress={() => update($, opened, rows => ({ ...rows, [row]: !isOpen }))}
           >
-            {isOpen ? '▾' : '▸'} <Text bold>{name}</Text>{hasNoTab && <Text dimColor> · no tab open</Text>}
+            {isOpen ? '▾' : '▸'} <Text bold>{name}</Text>{hasNoTab && <Text dimColor> · no tab open</Text>}{age(row)}
           </Button>
           <Box flexDirection="column" paddingLeft={2}>
             {waits.length > 0 && (
@@ -212,11 +284,16 @@ export const register: Register = on => {
       <Box flexDirection="column" rowGap={1}>
         <Text wrap="wrap">
           {String(questions.length)} need you · {String(done.length)} to review · {String(running.length)} running{' '}
-          <Text dimColor>· updated {ago(minutesOld)}</Text>
+          <Text dimColor>· updated {ago(now - writtenAt)} ago</Text>
         </Text>
+        {now - visit >= AWAY_MS && (
+          <Text wrap="wrap" color={changes > 0 ? 'suggestion' : undefined} dimColor={changes === 0}>
+            {changes === 0 ? 'Nothing' : String(changes)} changed since you were last here, {ago(now - visit)} ago
+          </Text>
+        )}
         {minutesOld >= OLD_MINUTES && (
           <Text color="warning" wrap="wrap">
-            The orchestrator last wrote its ledger {ago(minutesOld)}, so this may be out of date.
+            The orchestrator last wrote its ledger {ago(now - writtenAt)} ago, so this may be out of date.
           </Text>
         )}
         <Box flexDirection="column" rowGap={1} overflowY="scroll">

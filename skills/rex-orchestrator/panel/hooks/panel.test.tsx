@@ -80,13 +80,16 @@ test('keeps odd entries and never throws', async () => {
   expect(parse('')).toEqual({ questions: [], running: [], done: [], rest: [] })
 })
 
-function engine(on: On, block: string, file: { text?: string }) {
-  const seen = { opened: 0, closed: 0, submitted: [] as unknown[], filled: [] as string[] }
+const HOUR = 3_600_000
+
+function engine(on: On, block: string, file: { text?: string; at?: number }, stored: Record<string, unknown> = {}) {
+  const seen = { opened: 0, closed: 0, submitted: [] as unknown[], filled: [] as string[], notes: [] as unknown[] }
   mock.env(on, { HOME: '/home', REX_BLOCK: block })
-  const clock = mock.clock(on)
+  mock.store(on, stored)
+  const clock = mock.clock(on, { now: HOUR * 100 })
   on('fs.stat', () => {
     if (file.text === undefined) throw new Error('ENOENT')
-    return { value: { kind: 'file', size: 1, mtimeMs: Date.now(), isLink: false } }
+    return { value: { kind: 'file', size: 1, mtimeMs: file.at ?? 0, isLink: false } }
   })
   on('fs.read', () => ({ value: file.text ?? '' }))
   on('command.register', () => ({ value: { command: 'asks' } }))
@@ -103,6 +106,10 @@ function engine(on: On, block: string, file: { text?: string }) {
   on('prompt.submit', (_, e) => {
     seen.submitted.push(e.text)
     return { text: e.text }
+  })
+  on('session.append', (_, e, next) => {
+    seen.notes.push(...e.message.content)
+    return next(e)
   })
   on('prompt.read', () => ({ value: { text: '', cursor: 0 } }))
   on('prompt.fill', (_, e) => {
@@ -131,7 +138,7 @@ test('stays out of every other tab', async ($, on) => {
 })
 
 test('answers go out only on a press', async ($, on) => {
-  const file = { text: LEDGER }
+  const file: { text: string; at?: number } = { text: LEDGER }
   const { seen, clock } = engine(on, 'block:me', file)
   await $.session.start(START)
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -152,8 +159,10 @@ test('answers go out only on a press', async ($, on) => {
     expect(seen.submitted.at(-1)).toBe('58 done')
 
     file.text = LEDGER.replace(/^5[78]\..*\n/gm, '').replace('### Playing cards', '### Other')
+    file.at = clock.now()
     await clock.advance(3000)
     file.text = LEDGER
+    file.at = clock.now()
     await clock.advance(3000)
     expect(await ui.find({ key: 'yes:0' })).toBeDefined()
     expect(await ui.find({ key: 'check:0' })).toBeDefined()
@@ -192,5 +201,45 @@ test('says when the ledger is gone', async ($, on) => {
   file.text = undefined
   await clock.advance(3000)
   expect(await ui.find({ type: 'Text', text: /No ledger found/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('ages and changes count from the last check-in, across restarts', async ($, on) => {
+  const file: { text: string; at?: number } = { text: LEDGER }
+  const { seen, clock } = engine(on, 'block:me', file)
+  const typed = (text: string, kind: 'composer' | 'task-notification') =>
+    $.prompt.submit({ text, wait: false, origin: { kind } })
+  await $.session.start(START)
+  const ui = await $.ui.mount(pane('terminal'))
+  expect(await ui.find({ type: 'Text', text: /since you were last here/ })).toBeUndefined()
+
+  await clock.advance(2 * HOUR)
+  file.text = LEDGER.replace('A paragraph', 'New words').replace('- Which', '60. Ship it? Rec: yes\n- Which')
+  file.at = clock.now()
+  await clock.advance(HOUR)
+  await typed('a tab stopped', 'task-notification')
+  expect(seen.notes).toEqual([])
+  expect(await ui.find({ type: 'Text', text: /^2 changed since you were last here, 3 h ago$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /· changed, 1 h ago/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /· no news for over 3 h/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^New · waiting 1 h$/ })).toBeDefined()
+
+  // Using the panel counts, and the marks stay for the visit.
+  await ui.press({ key: 'running:0' })
+  expect(await ui.find({ type: 'Text', text: /^2 changed since you were last here, 3 h ago$/ })).toBeDefined()
+  await typed('hello', 'composer')
+  expect(seen.notes).toEqual([{ type: 'text', text:
+    'The user is back; they last checked in 3 h ago. Ledger rows since then: new: question 60; changed: running App release. Catch them up briefly on what matters.',
+  }])
+  await ui.unmount()
+})
+
+test('keeps the ages for the next session', async ($, on) => {
+  const at = HOUR * 100
+  const history = { begun: 1, rows: {}, lastCheckIn: at - 5 * HOUR, visitBefore: at - 9 * HOUR }
+  engine(on, 'block:me', { text: LEDGER, at: at - HOUR }, { '/home/.local/state/rcs/orchestrator/ledger.md': history })
+  await $.session.start(START)
+  const ui = await $.ui.mount(pane('terminal'))
+  expect(await ui.find({ type: 'Text', text: /changed since you were last here, 5 h ago$/ })).toBeDefined()
   await ui.unmount()
 })
