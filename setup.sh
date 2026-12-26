@@ -84,6 +84,7 @@ if command -v claude >/dev/null 2>&1; then
       skill="$(basename "$skill")"
       link_resource "$REPO/skills/$skill" "$directory/skills/$skill" claude-skill
     done
+    link_resource "$REPO/skills/rex-orchestrator/panel" "$directory/skills/orchestrator-panel" claude-mod
   done
 fi
 

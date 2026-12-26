@@ -84,6 +84,7 @@ exit "${NODE_EXIT:-0}"''')
             expected[f".pi/agent/skills/{skill}"] = f"skills/{skill}"
             expected[f".codex/skills/{skill}"] = f"skills/{skill}"
             expected[f".claude/skills/{skill}"] = f"skills/{skill}"
+        expected[".claude/skills/orchestrator-panel"] = "skills/rex-orchestrator/panel"
         self.assertFalse((self.home / ".codex/envs/work/skills").exists())
         inodes = {}
         for name, source in expected.items():
