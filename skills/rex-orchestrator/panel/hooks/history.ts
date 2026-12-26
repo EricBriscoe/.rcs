@@ -46,6 +46,6 @@ export function ago(ms: number) {
 
 /** What the orchestrator reads once the user is back after a gap. */
 export function briefing({ news, away }: NonNullable<History['back']>) {
-  const rows = Object.entries(news).map(([key, word]) => `${key} (${word})`)
-  return `The user is back; they last checked in ${ago(away)} ago. Ledger rows since then: ${rows.join(', ') || 'none changed'}. Catch them up briefly on what matters.`
+  const rows = Object.entries(news).map(([key, word]) => `"${key}" (${word})`)
+  return `[Orchestrator panel, automatic note, not the user's words] The user is back after ${ago(away)} away. Ledger rows that changed meanwhile: ${rows.join(', ') || 'none'}.`
 }

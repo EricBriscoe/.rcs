@@ -233,7 +233,7 @@ test('ages and changes count from the last check-in, across restarts', async ($,
   expect(await ui.find({ type: 'Text', text: /^Waiting over 3 h$/ })).toBeDefined()
   await typed('hello', 'composer')
   expect(seen.notes).toEqual([{ type: 'text', text:
-    'The user is back; they last checked in 3 h ago. Ledger rows since then: question 60 (new), running App release (changed). Catch them up briefly on what matters.',
+    '[Orchestrator panel, automatic note, not the user\'s words] The user is back after 3 h away. Ledger rows that changed meanwhile: "question 60" (new), "running App release" (changed).',
   }])
   await ui.unmount()
 })
