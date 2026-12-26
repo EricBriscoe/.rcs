@@ -82,7 +82,7 @@ test('keeps odd entries and never throws', async () => {
 
 const HOUR = 3_600_000
 
-function engine(on: On, block: string, file: { text?: string; at?: number }, stored: Record<string, unknown> = {}) {
+function engine(on: On, block: string, file: { text?: string; at?: number; tabs?: string }, stored: Record<string, unknown> = {}) {
   const seen = { opened: 0, closed: 0, submitted: [] as unknown[], filled: [] as string[], notes: [] as unknown[] }
   mock.env(on, { HOME: '/home', REX_BLOCK: block })
   mock.store(on, stored)
@@ -92,6 +92,9 @@ function engine(on: On, block: string, file: { text?: string; at?: number }, sto
     return { value: { kind: 'file', size: 1, mtimeMs: file.at ?? 0, isLink: false } }
   })
   on('fs.read', () => ({ value: file.text ?? '' }))
+  on('process.run', () => ({
+    value: { exitCode: 0, stdout: file.tabs ?? '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+  }))
   on('command.register', () => ({ value: { command: 'asks' } }))
   on('ui.open', () => {
     seen.opened++
@@ -245,5 +248,40 @@ test('keeps the ages for the next session', async ($, on) => {
   await $.session.start(START)
   const ui = await $.ui.mount(pane('terminal'))
   expect(await ui.find({ type: 'Text', text: /changed since you were last here, 5 h ago$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('shows how long each agent has been working, or stopped', async ($, on) => {
+  const at = HOUR * 100 / 1000
+  const file = {
+    text: LEDGER.replace('Tabs: block:01', 'Tabs: block:01, block:02').replace('A paragraph', '- Tabs: none, closed; was block:09\n\nA paragraph'),
+    tabs: `listening\nblock:01 working ${at - 600}\nblock:02 stopped ${at - 60}\n`,
+  }
+  const { clock } = engine(on, 'block:me', file)
+  await $.session.start(START)
+  const ui = await $.ui.mount(pane('terminal'))
+  const shows = async (text: RegExp) => expect(await ui.find({ type: 'Text', text })).toBeDefined()
+  await shows(/^ · working over 10m$/)
+  expect(await ui.find({ type: 'Text', text: /stopped/ })).toBeUndefined()
+
+  file.tabs = `block:01 stopped ${at}\nblock:02 stopped ${at - 60}\n`
+  await clock.advance(5 * 60_000)
+  await shows(/^ · stopped 5m ago$/)
+  await ui.press({ key: 'running:0' })
+  await shows(/^Last turn: over 10m$/)
+
+  // Later reports in the same turn don't restart it.
+  file.tabs = `block:01 stopped ${at}\nblock:02 working ${at + 300}\n`
+  await clock.advance(3000)
+  file.tabs = `block:01 stopped ${at}\nblock:02 working ${at + 3000}\n`
+  await clock.advance(2 * HOUR)
+  await shows(/^ · working 2h$/)
+  file.tabs = `block:01 stopped ${at}\nblock:02 stopped ${at + 7500}\n`
+  await clock.advance(3000)
+  await shows(/^Last turn: 2h$/)
+
+  file.tabs = ''
+  await clock.advance(3000)
+  expect(await ui.find({ type: 'Text', text: /working|stopped/ })).toBeUndefined()
   await ui.unmount()
 })

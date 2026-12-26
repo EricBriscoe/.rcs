@@ -5,6 +5,7 @@ import type { History, Snapshot } from '../types'
 import { ago, AWAY_MS, briefing, checkIn, track, whileAway } from './history'
 import { ownerOf, parse, rowOf, textsOf } from './ledger'
 import type { Entry, Line, Question } from './ledger'
+import { follow as followTurns, short, turnOf } from './turns'
 
 // `rows` is for a narrow terminal, where the panel sits above the prompt.
 const PANE = { id: 'asks', title: 'Asks', rows: 40 }
@@ -18,6 +19,7 @@ const snapshot = atom(
   { shape: 'snapshot-1' },
 )
 const history = atom({ plugin: 'orchestrator-panel', key: 'history' } as const, null, { shape: 'history-1' })
+const turns = atom({ plugin: 'orchestrator-panel', key: 'turns' } as const, null, { shape: 'turns-1' })
 const opened = atom({ plugin: 'orchestrator-panel', key: 'opened' } as const, {}, { shape: 'opened-1' })
 const sent = atom({ plugin: 'orchestrator-panel', key: 'sent' } as const, {}, { shape: 'sent-1' })
 
@@ -56,6 +58,15 @@ async function follow($: EngineInterface, { text, writtenAt }: Snapshot) {
   const after = (await read($, history))?.rows ?? {}
   await update($, sent, all => Object.fromEntries(Object.entries(all).filter(([row]) =>
     after[row] !== undefined && after[row].hash === before[row]?.hash)))
+}
+
+async function watchTurns($: EngineInterface) {
+  const argv = ['rex', '--autostart=false', 'do', '--all', `${$.plugin.root}/../tabs.lua`, 'times=true']
+  const result = await $.process.run(argv, { timeoutMs: POLL_MS }).catch(() => undefined)
+  if (result?.exitCode !== 0) return
+  const old = await read($, turns)
+  const now = followTurns(old, result.stdout)
+  if (JSON.stringify(now) !== JSON.stringify(old)) await update($, turns, () => now)
 }
 
 /** Notes that the person is here (they wrote, or used the panel), and after a gap tells the orchestrator. */
@@ -107,6 +118,7 @@ async function refresh($: EngineInterface) {
     const kept = await $.store.get(now.path) as History | undefined
     if (kept !== undefined) await update($, history, () => kept)
     await follow($, now)
+    await watchTurns($)
     await $.command.register({
       name: 'asks',
       description: 'Open the panel of questions, running work and finished work',
@@ -125,6 +137,7 @@ async function refresh($: EngineInterface) {
     await update($, snapshot, () => now)
   }
   await follow($, now)
+  await watchTurns($)
 }
 
 export const register: Register = on => {
@@ -173,6 +186,7 @@ export const register: Register = on => {
     }
     const openRows = await read($, opened)
     const sentRows = await read($, sent)
+    const allTurns = await read($, turns)
     const { questions, running, done, rest } = parse(text)
     const width = e.props.bodyColumns
     const now = await $.clock.now()
@@ -253,6 +267,7 @@ export const register: Register = on => {
       const find = (label: string) => lines.findLast(line => line.label === label)?.text
       const summary = find('Result') ?? find('Now') ?? lines.at(-1)?.text ?? ''
       const hasNoTab = /^none\b/i.test(find('Tabs') ?? '')
+      const turn = kind === 'running' ? turnOf(allTurns, find('Tabs') ?? '') : undefined
       const isShown = (line: Line) => line.label !== 'Tabs' || !/^(?:block:\S+\s*)+$/.test(line.text)
       const rank = ({ label }: Line) => ['Goal', 'Result', 'Now'].indexOf(label ?? '') + 1 || 9
       const waits = questions.filter(one => one.blocks?.toLowerCase().includes(name.toLowerCase()))
@@ -263,7 +278,11 @@ export const register: Register = on => {
             plain
             onPress={() => update($, opened, rows => ({ ...rows, [row]: !isOpen }))}
           >
-            {isOpen ? '▾' : '▸'} <Text bold>{name}</Text>{hasNoTab && <Text dimColor> · no tab open</Text>}{age(row)}
+            {isOpen ? '▾' : '▸'} <Text bold>{name}</Text>{hasNoTab && <Text dimColor> · no tab open</Text>}
+            {turn !== undefined && (
+              <Text dimColor> · {turn.isWorking ? `working ${short(now - turn.since, turn.isExact)}` : `stopped ${short(now - turn.since, true)} ago`}</Text>
+            )}
+            {age(row)}
           </Button>
           <Box flexDirection="column" paddingLeft={2}>
             {waits.length > 0 && (
@@ -275,6 +294,7 @@ export const register: Register = on => {
                 {line.label !== undefined && <Text bold>{line.label}: </Text>}{line.text}
               </Text>
             ))}
+            {isOpen && turn?.last !== undefined && <Text><Text bold>Last turn: </Text>{short(turn.last.ms, turn.last.isExact)}</Text>}
             {kind === 'done' && (sentRows[row] !== undefined ? <Text color="success">Sent: {sentRows[row]}</Text> : (
               <Button key={`check:${index}`} onPress={() => void send($, row, `Reviewed: ${name}`)}>Check off</Button>
             ))}

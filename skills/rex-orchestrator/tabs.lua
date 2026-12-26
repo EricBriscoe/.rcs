@@ -2,6 +2,7 @@
 --
 --   rex do --all tabs.lua              list every tab, most urgent first
 --   rex do --all tabs.lua watch=true   print a tab whenever its agent stops
+--   rex do --all tabs.lua times=true   block, working or stopped, and the time it last said so, for the panel
 --
 -- State and message come from the program status an agent reports (Claude Code
 -- sets both). The tab this runs in is left out.
@@ -26,14 +27,19 @@ local function utc_offset()
   return os.difftime(now, os.time(utc))
 end
 
--- "2026-12-25T14:09:06.44-06:00" -> "5m"
-local function age(stamp)
+-- "2026-12-25T14:09:06.44-06:00" -> seconds since 1970
+local function seconds(stamp)
   local y, mo, d, h, mi, sec, zone = (stamp or ""):match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)[%.%d]*(.*)$")
-  if not y then return "" end
+  if not y then return end
   local at = os.time{ year = y, month = mo, day = d, hour = h, min = mi, sec = sec, isdst = os.date("*t").isdst }
   local sign, zh, zm = zone:match("([+-])(%d+):(%d+)")
   local offset = sign and (zh * 3600 + zm * 60) * (sign == "-" and -1 or 1) or 0
-  local s = os.time() - (at - offset + utc_offset())
+  return at - offset + utc_offset()
+end
+
+local function age(at)
+  if not at then return "" end
+  local s = os.time() - at
   if s < 3600 then return math.max(0, math.floor(s / 60)) .. "m" end
   if s < 86400 then return math.floor(s / 3600) .. "h" end
   return math.floor(s / 86400) .. "d"
@@ -51,7 +57,7 @@ local function tabs()
             local tab = { block = b.block_id, name = info.label .. " / " .. w.label, state = "shell", tasks = {} }
             for _, r in ipairs(call(info.session_id, b.block_id, "program_status").records or {}) do
               if not r.id then
-                tab.state, tab.msg, tab.age = r.state, r.msg, age(r.updated_at)
+                tab.state, tab.msg, tab.at = r.state, r.msg, seconds(r.updated_at)
               elseif r.state == "working" then
                 tab.tasks[#tab.tasks + 1] = r.title or r.msg
               end
@@ -68,9 +74,16 @@ local function tabs()
 end
 
 local function show(tab)
-  print(("%s %s  %s  %s  %s"):format(tab.state, tab.age or "", tab.name, tab.cwd, tab.block))
+  print(("%s %s  %s  %s  %s"):format(tab.state, age(tab.at), tab.name, tab.cwd, tab.block))
   if tab.msg then print("    " .. tab.msg) end
   for _, task in ipairs(tab.tasks) do print("    background: " .. task) end
+end
+
+-- Claude Code still says "working" after a turn that left a shell running.
+local function show_time(tab)
+  if not tab.at then return end
+  local working = tab.state == "working" and not (tab.msg or ""):match("^%d+ .* still running$")
+  print(("%s %s %d"):format(tab.block, working and "working" or "stopped", tab.at))
 end
 
 -- Rex attaches a script to every session once it is listening for events, so
@@ -84,7 +97,7 @@ if not rex.args.watch then
       if x ~= y then return x < y end
       return a.name < b.name
     end)
-    for _, tab in ipairs(list) do show(tab) end
+    for _, tab in ipairs(list) do (rex.args.times and show_time or show)(tab) end
     rex.stop(0)
   end)
   return

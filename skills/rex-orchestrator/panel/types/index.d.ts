@@ -12,11 +12,16 @@ export type History = {
   back?: { news: Record<string, News>; away: number }
 }
 
+/** What a tab's agent is doing, and since when. Not exact: it was already working when watching began. */
+export type Turn = { isWorking: boolean; since: number; isExact: boolean; last?: { ms: number; isExact: boolean } }
+
 declare module 'claude-code' {
   interface PluginState {
     'orchestrator-panel': {
       snapshot: Shaped<Snapshot>
       history: Shaped<History | null>
+      /** Turns by block. */
+      turns: Shaped<Record<string, Turn> | null>
       /** Rows the person opened or closed, by row. */
       opened: Shaped<Record<string, boolean>>
       /** What the person sent from a row, by row. */

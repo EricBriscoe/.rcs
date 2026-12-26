@@ -14,6 +14,7 @@ local fake = {
     timers[#timers + 1] = t
     return t
   end,
+  stop = function() end,
   call = function() return { sessions = { { session_id = "s1", label = "web" } } } end,
   block = { call = function(_, method)
     if method == "process" then return { foreground = { cwd = "/src/web" } } end
@@ -30,7 +31,8 @@ local env = setmetatable({
   os = setmetatable({ getenv = function(n) return n == "REX_BLOCK" and "me" or "/home" end }, { __index = os }),
   print = function(line) out[#out + 1] = line end,
 }, { __index = _G })
-setfenv(assert(loadstring(assert(io.open(rex.args.script)):read("*a"), "tabs.lua")), env)()
+local run = setfenv(assert(loadstring(assert(io.open(rex.args.script)):read("*a"), "tabs.lua")), env)
+run()
 
 local function report(block, state, id)
   local r = { id = id, state = state, msg = "Ship it?" }
@@ -57,3 +59,10 @@ check(printed(), "", "an agent that went straight back to work")
 report("me", "done")
 report("b1", "done", "t")
 check(printed(), "", "the orchestrator's own tab and an agent's tasks")
+
+fake.args = { times = true }
+for msg, want in pairs{ ["Running tests"] = "working", ["1 shell still running"] = "stopped" } do
+  record = { state = "working", msg = msg, updated_at = "2026-12-25T14:09:06.44-06:00" }
+  run()
+  check(printed(), "b1 " .. want .. " 1798229346", "the time of: " .. msg)
+end
