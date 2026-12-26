@@ -29,17 +29,22 @@ rex window new 'label' -s SESSION -c FOLDER --focus=false --interactive --json -
 
 `~/.local/state/rcs/orchestrator/ledger.md` (under `$XDG_STATE_HOME` when set) is your memory across compaction and restarts: read it first and keep it current. Tab Tidy sorts and names tabs from the `Orchestrator:`, `###`, `Goal:` and `Tabs:` lines, so keep those as they are. The rest is yours to shape.
 
+In Claude Code the user reads it in the `/asks` panel, whose buttons send `57 yes`, `57 done`, `57 later` and `Reviewed: <outcome>`.
+
 ```markdown
 Orchestrator: <$REX_BLOCK>
 
 ## Needs you
-1. <question, numbered until answered>
+1. <question, numbered until answered>. Rec: <your pick>. Blocks: <outcome>
 
 ## Outcomes
 ### <the outcome in two to four plain words>
 - Goal: <what the user wants, and what proves it is done>
 - Tabs: <block IDs, owner first>
 - Now: <where it stands, and what was decided>
+
+## Done
+- <finished outcome>: <result, kept until the user sends `Reviewed: <outcome>`>
 
 ## Standing answers
 - <a choice that will apply again>

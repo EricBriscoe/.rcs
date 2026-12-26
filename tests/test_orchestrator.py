@@ -20,5 +20,17 @@ class OrchestratorTabsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+@unittest.skipUnless(shutil.which("claude"), "needs Claude Code")
+class OrchestratorPanelTests(unittest.TestCase):
+    def test_panel(self):
+        for command in ("validate", "test"):
+            result = subprocess.run(
+                ["claude", "plugin", command, str(REPO / "skills/rex-orchestrator/panel")],
+                capture_output=True, text=True, timeout=60)
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, output)
+            self.assertNotIn("error TS", output)
+
+
 if __name__ == "__main__":
     unittest.main()

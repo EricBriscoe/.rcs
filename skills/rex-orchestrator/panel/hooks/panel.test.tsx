@@ -1,0 +1,180 @@
+import type { On } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+
+import { ownerOf, parse } from './ledger'
+
+const LEDGER = `Orchestrator: block:me
+Last briefing: 2026-12-25 14:52
+
+## Needs you
+57. Seedbox: delete the six? Rec: yes, because they were never watched.
+  They hold 80 GB. Blocks: Seedbox plays
+58. App Store, only the user can: click Submit. Blocks: App release
+- Which color should the button be?
+
+## Outcomes
+### Seedbox plays
+- Goal: serve more plays. Done when: the hit rate is read again.
+- Tabs: block:01
+- Decided: 2026-12-25, keep the farm.
+- Now: ${'deleting the six, then merging the farm. '.repeat(12)}END OF NOW
+### App release
+
+A paragraph with no label.
+
+## Done
+### Playing cards
+- Result: live, checked on light and dark artwork.
+- Disk survey: 40 GB can go
+
+## Later
+- Shadows stay off after slow frames.
+`
+
+const pane = (surface: 'terminal' | 'desktop') => ({
+  plugin: 'orchestrator-panel',
+  component: 'Pane',
+  requestId: 'asks',
+  surface,
+  props: {
+    title: 'Asks',
+    isFocused: false,
+    bodyColumns: 50,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 40 },
+    view: {},
+  },
+} as const)
+
+test('reads every shape of entry', async () => {
+  const { questions, running, done, rest } = parse(LEDGER)
+  expect(questions).toEqual([
+    {
+      number: '57',
+      ask: 'Seedbox: delete the six?',
+      rec: 'yes, because they were never watched. They hold 80 GB.',
+      blocks: 'Seedbox plays',
+    },
+    { number: '58', ask: 'App Store, only the user can: click Submit.', blocks: 'App release' },
+    { number: undefined, ask: 'Which color should the button be?' },
+  ])
+  expect(running.map(one => one.name)).toEqual(['Seedbox plays', 'App release'])
+  expect(running[0]?.lines.map(line => line.label)).toEqual(['Goal', 'Tabs', 'Decided', 'Now'])
+  expect(running[1]?.lines).toEqual([{ text: 'A paragraph with no label.' }])
+  expect(done[0]?.lines).toEqual([
+    { label: 'Result', text: 'live, checked on light and dark artwork.' },
+    { label: 'Disk survey', text: '40 GB can go' },
+  ])
+  expect(rest.map(one => one.title)).toEqual(['Notes', 'Later'])
+  expect(ownerOf(LEDGER)).toBe('block:me')
+})
+
+test('keeps odd entries and never throws', async () => {
+  const odd = parse('## Needs you\n**7.** Bold?\n8) Paren?\n- [ ] 9. Box?\n3 machines are stuck\n\n### 10. Heading?\n\n## Done\n- Cards: live\n- Just words\n\n## Outcomes\n###\nloose')
+  expect(odd.questions.map(one => one.number)).toEqual(['7', '8', '9', '10'])
+  expect(odd.questions[2]?.ask).toBe('Box? 3 machines are stuck')
+  expect(odd.done).toEqual([{ name: 'Cards', lines: [{ text: 'live' }] }, { name: 'Just words', lines: [] }])
+  expect(odd.running).toEqual([{ name: 'No name', lines: [{ text: 'loose' }] }])
+  expect(parse('## Needs you\n- none\n').questions).toEqual([])
+  expect(parse('')).toEqual({ questions: [], running: [], done: [], rest: [] })
+})
+
+function engine(on: On, block: string, file: { text?: string }) {
+  const seen = { opened: 0, closed: 0, submitted: [] as unknown[], filled: [] as string[] }
+  mock.env(on, { HOME: '/home', REX_BLOCK: block })
+  const clock = mock.clock(on)
+  on('fs.stat', () => {
+    if (file.text === undefined) throw new Error('ENOENT')
+    return { value: { kind: 'file', size: 1, mtimeMs: Date.now(), isLink: false } }
+  })
+  on('fs.read', () => ({ value: file.text ?? '' }))
+  on('command.register', () => ({ value: { command: 'asks' } }))
+  on('ui.open', () => {
+    seen.opened++
+    return { value: { isPlaced: true } }
+  })
+  on('ui.close', () => {
+    seen.closed++
+    return { value: undefined }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.complete', () => ({ text: '' }))
+  on('prompt.submit', (_, e) => {
+    seen.submitted.push(e.text)
+    return { text: e.text }
+  })
+  on('prompt.read', () => ({ value: { text: '', cursor: 0 } }))
+  on('prompt.fill', (_, e) => {
+    seen.filled.push(e.text)
+    return { isFilled: true, text: e.text, cursor: 0 }
+  })
+  return { seen, clock }
+}
+
+const START = { cwd: '/', surface: 'terminal', isInteractive: true } as const
+
+test('opens only in the tab the ledger names, and leaves when another takes over', async ($, on) => {
+  const file = { text: LEDGER }
+  const { seen, clock } = engine(on, 'block:me', file)
+  await $.session.start(START)
+  expect(seen.opened).toBe(1)
+  file.text = LEDGER.replace('block:me', 'block:other')
+  await clock.advance(3000)
+  expect(seen.closed).toBe(1)
+})
+
+test('stays out of every other tab', async ($, on) => {
+  const { seen } = engine(on, 'block:other', { text: LEDGER })
+  await $.session.start(START)
+  expect(seen.opened).toBe(0)
+})
+
+test('answers go out only on a press', async ($, on) => {
+  const { seen, clock } = engine(on, 'block:me', { text: LEDGER })
+  await $.session.start(START)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount(pane(surface))
+    await clock.advance(60_000)
+    expect(seen.submitted).toEqual([])
+
+    await ui.press({ key: 'yes:0' })
+    await ui.press({ key: 'later:1' })
+    await ui.press({ key: 'check:0' })
+    expect(seen.submitted).toEqual(['57 yes', '58 later', 'Reviewed: Playing cards'])
+    expect(await ui.find({ key: 'yes:0' })).toBeUndefined()
+    await ui.press({ key: 'reply:2' })
+    expect(seen.filled).toEqual(['About "Which color should the button be?": '])
+
+    for (const row of ['question:57:Seedbox: delete the six?', 'question:58:App Store, only the user can: click Submit.', 'done:Playing cards']) {
+      await ui.press({ key: `again:${row}` })
+    }
+    await ui.press({ key: 'yes:1' })
+    expect(seen.submitted.at(-1)).toBe('58 done')
+    await ui.press({ key: 'again:question:58:App Store, only the user can: click Submit.' })
+    seen.submitted.length = 0
+    seen.filled.length = 0
+    await ui.unmount()
+  }
+})
+
+test('a long line opens on demand', async ($, on) => {
+  engine(on, 'block:me', { text: LEDGER })
+  await $.session.start(START)
+  const ui = await $.ui.mount(pane('terminal'))
+  expect(await ui.find({ type: 'Text', text: /END OF NOW/ })).toBeUndefined()
+  await ui.press({ key: 'running:0' })
+  expect(await ui.find({ type: 'Text', text: /END OF NOW/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /keep the farm/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('says when the ledger is gone', async ($, on) => {
+  const file: { text?: string } = { text: LEDGER }
+  const { clock } = engine(on, 'block:me', file)
+  await $.session.start(START)
+  const ui = await $.ui.mount(pane('terminal'))
+  file.text = undefined
+  await clock.advance(3000)
+  expect(await ui.find({ type: 'Text', text: /No ledger found/ })).toBeDefined()
+  await ui.unmount()
+})

@@ -1,0 +1,6 @@
+{
+  "name": "orchestrator-panel",
+  "version": "0.1.0",
+  "description": "Shows the rex-orchestrator ledger beside the orchestrator's chat, with buttons to answer",
+  "types": "./types/index.d.ts"
+}
