@@ -88,7 +88,7 @@ export function textsOf({ questions, done, running }: Ledger): Record<string, st
   const entries = (kind: Kind, all: Entry[]) => all.map(one =>
     [rowOf(kind, one), JSON.stringify(one.lines.filter(line => line.label !== 'Tabs'))])
   return Object.fromEntries([
-    ...questions.map(one => [rowOf('question', one), JSON.stringify(one)]),
+    ...questions.map(one => [rowOf('question', one), JSON.stringify([one.ask, one.rec, one.blocks])]),
     ...entries('done', done),
     ...entries('running', running),
   ])

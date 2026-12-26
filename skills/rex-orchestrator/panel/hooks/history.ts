@@ -11,10 +11,11 @@ const hashOf = (text: string) =>
 
 /** `texts` is the ledger's rows as they stand, `at` when it was written. */
 export function track(old: History | undefined, texts: Record<string, string>, at: number, now: number): History {
-  const history = old ?? { begun: now, rows: {}, lastCheckIn: now, visitBefore: now }
+  const history = old ?? { begun: now, rows: {}, lastCheckIn: now }
   const rows = Object.entries(texts).map(([key, text]): [string, Row] => {
     const hash = hashOf(text)
-    const row = history.rows[key]
+    // A question keeps its age when it only gets another number.
+    const row = history.rows[key] ?? Object.values(history.rows).find(one => one.hash === hash)
     if (row?.hash === hash) return [key, row]
     const changed = old === undefined ? now : at
     return [key, { hash, since: row?.since ?? changed, changed }]
@@ -22,19 +23,18 @@ export function track(old: History | undefined, texts: Record<string, string>, a
   return { ...history, rows: Object.fromEntries(rows) }
 }
 
-export function checkIn(history: History, now: number): History {
-  return { ...history, lastCheckIn: now, visitBefore: lastVisit(history, now) }
+/** What changed since the last check-in, once the user has been away; else what had when they came back. */
+export function whileAway(history: History, now: number): NonNullable<History['back']> | undefined {
+  const away = now - history.lastCheckIn
+  if (away < AWAY_MS) return history.back
+  const news = Object.entries(history.rows)
+    .filter(([, row]) => row.changed > history.lastCheckIn)
+    .map(([key, row]) => [key, row.since > history.lastCheckIn ? 'new' : 'changed'])
+  return { news: Object.fromEntries(news), away }
 }
 
-/** The check-in that "since you were last here" counts from. */
-export const lastVisit = (history: History, now: number) =>
-  now - history.lastCheckIn >= AWAY_MS ? history.lastCheckIn : history.visitBefore
-
-export const newsOf = (row: Row | undefined, visit: number) =>
-  row === undefined ? undefined
-  : row.since > visit ? 'new'
-  : row.changed > visit ? 'changed'
-  : undefined
+export const checkIn = (history: History, now: number): History =>
+  ({ ...history, lastCheckIn: now, back: whileAway(history, now) })
 
 export function ago(ms: number) {
   const minutes = Math.max(0, Math.floor(ms / 60_000))
@@ -45,13 +45,7 @@ export function ago(ms: number) {
 }
 
 /** What the orchestrator reads once the user is back after a gap. */
-export function briefing(history: History, now: number) {
-  const visit = lastVisit(history, now)
-  const list = (word: 'new' | 'changed') =>
-    Object.entries(history.rows).filter(([, row]) => newsOf(row, visit) === word).map(([key]) => key)
-  const parts = (['new', 'changed'] as const).flatMap(word => {
-    const keys = list(word)
-    return keys.length > 0 ? [`${word}: ${keys.join(', ')}`] : []
-  })
-  return `The user is back; they last checked in ${ago(now - visit)} ago. Ledger rows since then: ${parts.join('; ') || 'none changed'}. Catch them up briefly on what matters.`
+export function briefing({ news, away }: NonNullable<History['back']>) {
+  const rows = Object.entries(news).map(([key, word]) => `${key} (${word})`)
+  return `The user is back; they last checked in ${ago(away)} ago. Ledger rows since then: ${rows.join(', ') || 'none changed'}. Catch them up briefly on what matters.`
 }

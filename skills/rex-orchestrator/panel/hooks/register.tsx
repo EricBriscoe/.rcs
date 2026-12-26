@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { History, Snapshot } from '../types'
-import { ago, AWAY_MS, briefing, checkIn, lastVisit, newsOf, track } from './history'
+import { ago, AWAY_MS, briefing, checkIn, track, whileAway } from './history'
 import { ownerOf, parse, rowOf, textsOf } from './ledger'
 import type { Entry, Line, Question } from './ledger'
 
@@ -10,6 +10,7 @@ import type { Entry, Line, Question } from './ledger'
 const PANE = { id: 'asks', title: 'Asks', rows: 40 }
 const POLL_MS = 3000
 const OLD_MINUTES = 120
+const DAY_MS = 86_400_000
 
 const snapshot = atom(
   { plugin: 'orchestrator-panel', key: 'snapshot' } as const,
@@ -63,8 +64,9 @@ async function notePresence($: EngineInterface) {
   const old = await read($, history)
   if (old === null || now - old.lastCheckIn < 60_000) return
   await remember($, last => checkIn(last ?? old, now))
-  if (now - old.lastCheckIn < AWAY_MS) return
-  await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: briefing(old, now) }] } })
+  const back = whileAway(old, now)
+  if (back === undefined || now - old.lastCheckIn < AWAY_MS) return
+  await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: briefing(back) }] } })
 }
 
 /** Sends the words of a button the person just pressed as their own message. */
@@ -175,19 +177,19 @@ export const register: Register = on => {
     const width = e.props.bodyColumns
     const now = await $.clock.now()
     const seen = await read($, history)
-    const visit = seen === null ? now : lastVisit(seen, now)
-    const changes = Object.values(seen?.rows ?? {}).filter(row => newsOf(row, visit) !== undefined).length
+    const back = seen === null ? undefined : whileAway(seen, now)
+    const changes = Object.keys(back?.news ?? {}).length
 
     /** How long ago, or "over" that for what was there before watching began. */
     const since = (time: number) => `${time === seen?.begun ? 'over ' : ''}${ago(now - time)}`
 
-    const isKnown = (time: number) => time !== seen?.begun || now - time >= AWAY_MS
-
     const age = (key: string) => {
       const row = seen?.rows[key]
-      const news = newsOf(row, visit)
-      if (row === undefined || !isKnown(row.changed)) return undefined
+      const news = back?.news[key]
+      if (row === undefined) return undefined
       if (news !== undefined) return <Text color="suggestion"> · {news}, {since(row.changed)} ago</Text>
+      // At first every row is as old as the watching, which says nothing until it is long.
+      if (row.changed === seen?.begun && now - row.changed < DAY_MS) return undefined
       if (key.startsWith('done ')) return <Text dimColor> · {since(row.changed)} ago</Text>
       return now - row.changed >= AWAY_MS && <Text dimColor> · no news for {since(row.changed)}</Text>
     }
@@ -200,9 +202,9 @@ export const register: Register = on => {
       const { number, ask, rec, blocks } = one
       const row = rowOf('question', one)
       const asked = seen?.rows[row]
-      const news = newsOf(asked, visit)
+      const news = back?.news[row]
       const notes = [
-        ...(asked !== undefined && isKnown(asked.since) ? [`Waiting ${since(asked.since)}`] : []),
+        ...(asked !== undefined && (asked.since !== seen?.begun || now - asked.since >= AWAY_MS) ? [`Waiting ${since(asked.since)}`] : []),
         ...(blocks !== undefined ? [`Blocking: ${blocks}`] : []),
       ]
       // Yes takes the suggestion, so without one there is nothing to say yes to.
@@ -287,9 +289,10 @@ export const register: Register = on => {
           {String(questions.length)} need you · {String(done.length)} to review · {String(running.length)} running{' '}
           <Text dimColor>· updated {ago(now - writtenAt)} ago</Text>
         </Text>
-        {now - visit >= AWAY_MS && (
+        {back !== undefined && (
           <Text wrap="wrap" color={changes > 0 ? 'suggestion' : undefined} dimColor={changes === 0}>
-            {changes === 0 ? 'Nothing' : String(changes)} changed since you were last here, {ago(now - visit)} ago
+            {changes === 0 ? 'Nothing' : String(changes)} changed {back.away === now - (seen?.lastCheckIn ?? now)
+              ? `since you were last here, ${ago(back.away)} ago` : `while you were away (${ago(back.away)})`}
           </Text>
         )}
         {minutesOld >= OLD_MINUTES && (

@@ -221,22 +221,26 @@ test('ages and changes count from the last check-in, across restarts', async ($,
   expect(seen.notes).toEqual([])
   expect(await ui.find({ type: 'Text', text: /^2 changed since you were last here, 3 h ago$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /· changed, 1 h ago/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /· no news for over 3 h/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Waiting over 3 h · Blocking: Seedbox plays$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^New · Waiting 1 h$/ })).toBeDefined()
 
-  // Using the panel counts, and the marks stay for the visit.
+  // Using the panel counts. What changes from then on is no news, and a new number keeps the age.
   await ui.press({ key: 'running:0' })
-  expect(await ui.find({ type: 'Text', text: /^2 changed since you were last here, 3 h ago$/ })).toBeDefined()
+  file.text = file.text.replace('Which', '61. Which').replace('keep the farm', 'drop the farm')
+  file.at = clock.now()
+  await clock.advance(3000)
+  expect(await ui.find({ type: 'Text', text: /^2 changed while you were away \(3 h\)$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Waiting over 3 h$/ })).toBeDefined()
   await typed('hello', 'composer')
   expect(seen.notes).toEqual([{ type: 'text', text:
-    'The user is back; they last checked in 3 h ago. Ledger rows since then: new: question 60; changed: running App release. Catch them up briefly on what matters.',
+    'The user is back; they last checked in 3 h ago. Ledger rows since then: question 60 (new), running App release (changed). Catch them up briefly on what matters.',
   }])
   await ui.unmount()
 })
 
 test('keeps the ages for the next session', async ($, on) => {
   const at = HOUR * 100
-  const history = { begun: 1, rows: {}, lastCheckIn: at - 5 * HOUR, visitBefore: at - 9 * HOUR }
+  const history = { begun: 1, rows: {}, lastCheckIn: at - 5 * HOUR }
   engine(on, 'block:me', { text: LEDGER, at: at - HOUR }, { '/home/.local/state/rcs/orchestrator/ledger.md': history })
   await $.session.start(START)
   const ui = await $.ui.mount(pane('terminal'))
